@@ -1,24 +1,25 @@
-import { logger } from '@redbank/shared-core';
+import { logger, vLLMClient } from '@redbank/shared-core';
+import { Sanitizer } from '@redbank/security-lib';
 import { JamaConnector } from './jama_connector';
 
 async function startAgent1() {
-    logger.info('Starting agent1-ingestion (Context Collector)...');
+    logger.info('--- Agent 1: Sandwich Pattern Executing ---');
     
-    const connector = new JamaConnector();
-    
-    // Simulate an incoming Confluence/Jira webhook payload
-    const mockJiraWebhook = {
-        ticketId: "JIRA-COR-401",
-        description: "Expose Account Balance API securely",
-        bianDomain: "Consumer Account Service Domain"
-    };
+    // [STEP 1] Pre-Processing: Deterministic Harness (Sanitize)
+    const rawWebhook = "JIRA-COR-401: Expose API securely. User PII test: user@redbank.local 4111-2222-3333-4444";
+    const sanitizedContext = Sanitizer.maskPii(rawWebhook);
+    logger.info(`[Pre-Process] Sanitized PRD Context: ${sanitizedContext}`);
 
-    logger.info(`Intercepted PRD: ${mockJiraWebhook.description}`);
-    
-    const rtmRecord = await connector.syncJiraToJama(mockJiraWebhook);
-    
+    // [STEP 2] The Meat: Non-Deterministic LLM Inference
+    const llm = new vLLMClient();
+    const llmOutput = await llm.ask(sanitizedContext);
+
+    // [STEP 3] Post-Processing: Deterministic Harness (Business Logic)
+    const connector = new JamaConnector();
+    const rtmRecord = await connector.syncJiraToJama({ ticketId: "JIRA-COR-401", ...llmOutput });
     const matrix = connector.generateTraceabilityMatrix([rtmRecord]);
-    logger.info(`Final Traceability Matrix Output: \n${matrix}`);
+    
+    logger.info(`[Post-Process] Final Traceability Matrix: \n${matrix}`);
 }
 
 startAgent1().catch(err => logger.error(`Agent 1 Error: ${err}`));

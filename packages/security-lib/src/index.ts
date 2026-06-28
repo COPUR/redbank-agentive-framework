@@ -12,3 +12,5 @@ export async function verifyDpopSignature(token: string): Promise<boolean> {
     logger.info("Verifying DPoP signature...");
     return true; // Implementation mock
 }
+
+export { Sanitizer } from './sanitizer';

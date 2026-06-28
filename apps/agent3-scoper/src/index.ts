@@ -1,23 +1,26 @@
-import { logger } from '@redbank/shared-core';
+import { logger, vLLMClient } from '@redbank/shared-core';
+import { Sanitizer } from '@redbank/security-lib';
 import { TraGenerator } from './tra_generator';
 
 async function startAgent3() {
-    logger.info('Starting agent3-scoper (Compliance Scoper)...');
+    logger.info('--- Agent 3: Sandwich Pattern Executing ---');
     
-    const scoper = new TraGenerator();
-    
-    // Mock LLD Payload with a vulnerability
-    const mockLld = {
-        service: "CardService",
-        databaseQuery: "CDE_DIRECT_ACCESS",
-        hasFapi2: false // This will trigger the TRA!
-    };
-    
-    const report = scoper.analyzeLldSecurity(mockLld);
-    
-    if (report) {
-        logger.info(`TRA Report Generated: \n${JSON.stringify(report, null, 2)}`);
-        logger.info("Opened tracking sub-task JIRA-COR-401-TRA.");
+    // [STEP 1] Pre-Processing: Gather LLD payload
+    const rawLld = "LLD Payload: CDE_DIRECT_ACCESS for card token bypassing FAPI2.";
+    const sanitizedLld = Sanitizer.maskPii(rawLld);
+    logger.info(`[Pre-Process] Sanitized LLD: ${sanitizedLld}`);
+
+    // [STEP 2] The Meat: Non-Deterministic LLM Inference (Semantic Validation)
+    const llm = new vLLMClient();
+    const llmOutput = await llm.ask(sanitizedLld);
+
+    // [STEP 3] Post-Processing: Deterministic Hard-Stop Generation
+    if (!llmOutput.isValid) {
+        const scoper = new TraGenerator();
+        const mockLldEvent = { service: "CardService", databaseQuery: "CDE_DIRECT_ACCESS", hasFapi2: false };
+        const report = scoper.analyzeLldSecurity(mockLldEvent);
+        
+        logger.info(`[Post-Process] TRA Report Triggered: \n${JSON.stringify(report, null, 2)}`);
     }
 }
 
