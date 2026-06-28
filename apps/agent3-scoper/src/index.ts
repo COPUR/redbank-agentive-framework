@@ -1,26 +1,28 @@
 import { logger, vLLMClient } from '@redbank/shared-core';
-import { Sanitizer } from '@redbank/security-lib';
+import { Sanitizer, KillSwitch } from '@redbank/security-lib';
 import { TraGenerator } from './tra_generator';
 
 async function startAgent3() {
-    logger.info('--- Agent 3: Sandwich Pattern Executing ---');
+    logger.info('--- Agent 3: AI-Native Scoper Executing ---');
     
-    // [STEP 1] Pre-Processing: Gather LLD payload
     const rawLld = "LLD Payload: CDE_DIRECT_ACCESS for card token bypassing FAPI2.";
     const sanitizedLld = Sanitizer.maskPii(rawLld);
-    logger.info(`[Pre-Process] Sanitized LLD: ${sanitizedLld}`);
 
-    // [STEP 2] The Meat: Non-Deterministic LLM Inference (Semantic Validation)
     const llm = new vLLMClient();
-    const llmOutput = await llm.ask(sanitizedLld);
+    const llmOutput = await llm.askLLM(sanitizedLld);
 
-    // [STEP 3] Post-Processing: Deterministic Hard-Stop Generation
     if (!llmOutput.isValid) {
-        const scoper = new TraGenerator();
-        const mockLldEvent = { service: "CardService", databaseQuery: "CDE_DIRECT_ACCESS", hasFapi2: false };
-        const report = scoper.analyzeLldSecurity(mockLldEvent);
+        logger.error(`[Post-Process] Critical CBUAE / PCI-DSS Violation Detected!`);
         
-        logger.info(`[Post-Process] TRA Report Triggered: \n${JSON.stringify(report, null, 2)}`);
+        // Incident Response: Hardware-level Kill Switch execution
+        KillSwitch.execute(
+            "pod/agent2-topographer-deployment-7f9", 
+            "spiffe://redbank.local/ns/agents/sa/topographer",
+            "CDE_DIRECT_ACCESS_DETECTED - Prompt generated unauthorized DB query."
+        );
+        
+        const scoper = new TraGenerator();
+        scoper.analyzeLldSecurity({ service: "CardService", databaseQuery: "CDE_DIRECT_ACCESS", hasFapi2: false });
     }
 }
 

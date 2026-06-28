@@ -3,24 +3,20 @@ import { Sanitizer } from '@redbank/security-lib';
 import { DebtCalculator } from './debt_calculator';
 
 async function startAgent5() {
-    logger.info('--- Agent 5: Sandwich Pattern Executing ---');
+    logger.info('--- Agent 5: AI-Native Auditor Executing ---');
     
-    // [STEP 1] Pre-Processing: Extract CDC logs
-    const rawCdcLog = "CMDB CDC Event: Monolithic Oracle DB found in legacy zone. DBA PAN: 4111-9999-9999-9999";
+    const rawCdcLog = "CMDB CDC Event: Monolithic Oracle DB found. DBA PAN: 4111-9999-9999-9999";
     const sanitizedCdcLog = Sanitizer.maskPii(rawCdcLog);
-    logger.info(`[Pre-Process] Sanitized CDC Event: ${sanitizedCdcLog}`);
 
-    // [STEP 2] The Meat: Non-Deterministic LLM Inference
     const llm = new vLLMClient();
-    const llmOutput = await llm.ask(sanitizedCdcLog);
+    const llmOutput = await llm.askLLM(sanitizedCdcLog);
 
-    // [STEP 3] Post-Processing: Deterministic DORA Debt Calculation
     const calculator = new DebtCalculator();
     if (llmOutput.techRadar === "HOLD") {
         calculator.analyzeArchitectureDebt("Cards_Domain_Oracle_DB", true, true);
     }
     
-    logger.info("[Post-Process] Git-driven Semantic Triangle Reconciliation completed.");
+    logger.info("[Temporal Activity] Agent 5 Debt Calculation Completed.");
 }
 
 startAgent5().catch(err => logger.error(`Agent 5 Error: ${err}`));

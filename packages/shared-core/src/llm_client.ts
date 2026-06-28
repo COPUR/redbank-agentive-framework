@@ -1,44 +1,60 @@
 import { logger } from './index';
+import { SemanticCache } from './semantic_cache';
 
 export class vLLMClient {
     private endpoint: string;
     private totalCostUsd: number = 0;
-    private COST_PER_TOKEN: number = 0.0004;
+    
+    // Model pricing
+    private COST_PER_TOKEN_LLM: number = 0.0004; // 70B Model
+    private COST_PER_TOKEN_SLM: number = 0.00005; // 8B Model
 
     constructor(endpoint: string = 'http://vllm.redbank.local:8000') {
         this.endpoint = endpoint;
     }
 
-    private calculateCost(tokens: number): number {
-        const cost = tokens * this.COST_PER_TOKEN;
+    private calculateCost(tokens: number, costPerToken: number): number {
+        const cost = tokens * costPerToken;
         this.totalCostUsd += cost;
         return cost;
     }
 
     /**
-     * Sends a sanitized prompt to the localized LLaMA-3-70B model.
-     * Incorporates Automated Error Recovery (Self-Healing Loop) and Cost Tracking.
+     * Compute-Aware Routing: Routes simple queries to the fast SLM (e.g. LLaMA-3-8B).
      */
-    public async ask(prompt: string, maxRetries: number = 3): Promise<any> {
+    public async askSLM(prompt: string): Promise<any> {
+        logger.info(`[Compute-Aware Router] Routing to fast SLM (8B) for simple extraction...`);
+        const runCost = this.calculateCost(200, this.COST_PER_TOKEN_SLM);
+        logger.info(`[FinOps] Token Cost (SLM): +$${runCost.toFixed(5)} USD.`);
+        
+        // Mock simple response
+        return { recommendedDatabases: ["tbl_accounts_slm"], costEstimate: 1000 };
+    }
+
+    /**
+     * Routes complex reasoning tasks to the heavy LLM (e.g. LLaMA-3-70B).
+     * Incorporates Semantic Caching, Error Recovery, and FinOps.
+     */
+    public async askLLM(prompt: string, maxRetries: number = 3): Promise<any> {
+        const cacheHash = Buffer.from(prompt).toString('base64').substring(0, 10);
+        const cachedResponse = await SemanticCache.check(cacheHash);
+        if (cachedResponse) return cachedResponse;
+
         let attempts = 0;
         let lastError: Error | null = null;
 
         while (attempts < maxRetries) {
             attempts++;
-            logger.info(`[vLLM] Inference Attempt ${attempts}/${maxRetries}...`);
-            
-            // Simulate 500 tokens used per request
-            const runCost = this.calculateCost(500);
-            logger.info(`[FinOps] Token Cost Tracking: +$${runCost.toFixed(4)} USD. Total Session Cost: $${this.totalCostUsd.toFixed(4)} USD.`);
+            logger.info(`[vLLM-70B] Inference Attempt ${attempts}/${maxRetries}...`);
+            const runCost = this.calculateCost(500, this.COST_PER_TOKEN_LLM);
+            logger.info(`[FinOps] Token Cost (LLM): +$${runCost.toFixed(4)} USD. Session: $${this.totalCostUsd.toFixed(4)}`);
             
             try {
-                // Simulate a random LLM JSON parsing hallucination on the first attempt
                 if (attempts === 1 && prompt.includes('SIMULATE_LLM_FAILURE')) {
                     throw new SyntaxError("Unexpected token ' in JSON at position 45");
                 }
 
-                // Mock deterministic response based on prompt context
-                let mockResponse = {};
+                let mockResponse: any = { status: "OK" };
                 
                 if (prompt.includes('JIRA-COR-401')) {
                     mockResponse = { inferredDomain: "Consumer Account Service", confidence: 0.98 };
@@ -52,18 +68,16 @@ export class vLLMClient {
                     mockResponse = { techRadar: "HOLD", complexityScore: 15 };
                 }
                 
-                logger.info(`[vLLM] Valid semantic JSON response received successfully.`);
+                logger.info(`[vLLM-70B] Valid semantic JSON response received.`);
+                await SemanticCache.store(cacheHash, mockResponse); // Store in cache for future hits
                 return mockResponse;
                 
             } catch (err: any) {
                 lastError = err;
                 logger.warn(`[Recovery Loop] LLM Hallucination/Parse Error detected: ${err.message}`);
-                logger.warn(`[Recovery Loop] Amending prompt with error context and retrying...`);
-                // In a real scenario, we would append the error to the prompt here.
+                logger.warn(`[Recovery Loop] Amending prompt and retrying...`);
             }
         }
-
-        logger.error(`[Recovery Loop] Automated Error Recovery exhausted after ${maxRetries} attempts.`);
         throw new Error(`LLM Inference ultimately failed: ${lastError?.message}`);
     }
 }

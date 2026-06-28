@@ -3,23 +3,23 @@ import { Sanitizer } from '@redbank/security-lib';
 import { JamaConnector } from './jama_connector';
 
 async function startAgent1() {
-    logger.info('--- Agent 1: Sandwich Pattern Executing ---');
+    logger.info('--- Agent 1: AI-Native Ingestion Executing ---');
     
-    // [STEP 1] Pre-Processing: Deterministic Harness (Sanitize)
+    // 1. Pre-Processing: Sanitize
     const rawWebhook = "JIRA-COR-401: Expose API securely. User PII test: user@redbank.local 4111-2222-3333-4444";
     const sanitizedContext = Sanitizer.maskPii(rawWebhook);
-    logger.info(`[Pre-Process] Sanitized PRD Context: ${sanitizedContext}`);
 
-    // [STEP 2] The Meat: Non-Deterministic LLM Inference
+    // 2. Compute-Aware Routing: Use heavy LLM (70B) for complex BIAN domain inference.
+    // Note: askLLM automatically utilizes the SemanticCache to bypass GPU if previously asked.
     const llm = new vLLMClient();
-    const llmOutput = await llm.ask(sanitizedContext);
+    const llmOutput = await llm.askLLM(sanitizedContext);
 
-    // [STEP 3] Post-Processing: Deterministic Harness (Business Logic)
+    // 3. Post-Processing: Deterministic Business Logic
     const connector = new JamaConnector();
     const rtmRecord = await connector.syncJiraToJama({ ticketId: "JIRA-COR-401", ...llmOutput });
     const matrix = connector.generateTraceabilityMatrix([rtmRecord]);
     
-    logger.info(`[Post-Process] Final Traceability Matrix: \n${matrix}`);
+    logger.info(`[Post-Process] Final Traceability Matrix generated.`);
 }
 
 startAgent1().catch(err => logger.error(`Agent 1 Error: ${err}`));

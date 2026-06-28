@@ -19,3 +19,4 @@ export const logger = {
 export { KafkaManager } from './kafka_client';
 export { vLLMClient } from './llm_client';
 export { HitlManager } from './hitl_manager';
+export { SemanticCache } from './semantic_cache';
