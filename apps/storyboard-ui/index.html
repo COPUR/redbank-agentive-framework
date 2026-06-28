@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RedBank Sovereign AI | Architecture Storyboard</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- Google Fonts for Mono Accents -->
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="layout-container">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="brand">
+                <h1>REDBANK AI</h1>
+                <p class="subtitle">AGENTIVE-FRAMEWORK v4.0</p>
+            </div>
+            <nav class="story-nav" id="storyNav">
+                <button class="nav-btn active" data-target="slide-context">
+                    <span class="step-num">01</span>
+                    <span class="step-label">SYSTEM CONTEXT</span>
+                </button>
+                <button class="nav-btn" data-target="slide-container">
+                    <span class="step-num">02</span>
+                    <span class="step-label">CONTAINER TOPOLOGY</span>
+                </button>
+                <button class="nav-btn" data-target="slide-component">
+                    <span class="step-num">03</span>
+                    <span class="step-label">INTERNAL EXECUTION</span>
+                </button>
+                <button class="nav-btn" data-target="slide-hitl">
+                    <span class="step-num">04</span>
+                    <span class="step-label">TEMPORAL HITL</span>
+                </button>
+                <button class="nav-btn" data-target="slide-killswitch">
+                    <span class="step-num">05</span>
+                    <span class="step-label">INCIDENT RESPONSE</span>
+                </button>
+            </nav>
+            <div class="system-status">
+                <div class="status-indicator"></div>
+                <span>SYSTEM SECURE</span>
+            </div>
+        </aside>
+
+        <!-- Main Display Area -->
+        <main class="viewer-area">
+            <div class="slide active" id="slide-context">
+                <div class="slide-header">
+                    <h2>SYSTEM CONTEXT DIAGRAM</h2>
+                    <p class="mono-text">FILE: docs/c4_context.svg | RENDER: PLANTUML</p>
+                </div>
+                <div class="svg-container">
+                    <img src="../../docs/c4_context.svg" alt="Context Diagram" class="uml-image">
+                </div>
+            </div>
+
+            <div class="slide" id="slide-container">
+                <div class="slide-header">
+                    <h2>CONTAINER TOPOLOGY</h2>
+                    <p class="mono-text">FILE: docs/c4_container.svg | RENDER: PLANTUML</p>
+                </div>
+                <div class="svg-container">
+                    <img src="../../docs/c4_container.svg" alt="Container Diagram" class="uml-image">
+                </div>
+            </div>
+
+            <div class="slide" id="slide-component">
+                <div class="slide-header">
+                    <h2>AGENT INTERNAL EXECUTION</h2>
+                    <p class="mono-text">FILE: docs/c4_component.svg | RENDER: PLANTUML</p>
+                </div>
+                <div class="svg-container">
+                    <img src="../../docs/c4_component.svg" alt="Component Diagram" class="uml-image">
+                </div>
+            </div>
+
+            <div class="slide" id="slide-hitl">
+                <div class="slide-header">
+                    <h2>HUMAN-IN-THE-LOOP (HITL)</h2>
+                    <p class="mono-text">FILE: docs/seq_hitl.svg | RENDER: PLANTUML</p>
+                </div>
+                <div class="svg-container">
+                    <img src="../../docs/seq_hitl.svg" alt="HITL Diagram" class="uml-image">
+                </div>
+            </div>
+
+            <div class="slide" id="slide-killswitch">
+                <div class="slide-header">
+                    <h2>ZERO-TRUST KILL SWITCH</h2>
+                    <p class="mono-text">FILE: docs/seq_killswitch.svg | RENDER: PLANTUML</p>
+                </div>
+                <div class="svg-container">
+                    <img src="../../docs/seq_killswitch.svg" alt="Kill Switch Diagram" class="uml-image">
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
