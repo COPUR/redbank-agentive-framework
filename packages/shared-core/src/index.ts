@@ -15,3 +15,5 @@ export const logger = {
     error: (msg: string) => console.error(`[ERROR] ${msg}`),
     warn: (msg: string) => console.warn(`[WARN] ${msg}`)
 };
+
+export { KafkaManager } from './kafka_client';

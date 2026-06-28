@@ -1,22 +1,29 @@
-import { logger } from '@redbank/shared-core';
+import { logger, KafkaManager } from '@redbank/shared-core';
 import { TransactionManager } from './transaction_manager';
 
 async function startSagaOrchestrator() {
-    logger.info('Starting saga-orchestrator...');
+    logger.info('Starting saga-orchestrator event listener...');
     const txManager = new TransactionManager();
-
-    const mockTxId = "TX-9981-ABC";
+    const kafka = new KafkaManager('saga-orchestrator-pod');
     
-    // Simulate successful transaction flow
-    logger.info("--- Simulating Standard Transaction ---");
-    txManager.lockTransaction(mockTxId, "ACC-001", 500.00);
-    txManager.commitTransaction(mockTxId);
+    await kafka.connectConsumer('saga-group');
+    
+    // Simulate consuming from Kafka
+    await kafka.subscribeToTopic('saga-tx-events', (message: any) => {
+        logger.info(`[Kafka Consumer] Received message: ${JSON.stringify(message)}`);
+        
+        if (message.eventName === 'TxStarted') {
+            txManager.lockTransaction(message.payload.txId, message.payload.accountId, message.payload.amount);
+        } else if (message.eventName === 'TxRollback') {
+            txManager.processRollback(message.payload.txId);
+        }
+    });
 
-    // Simulate Out-of-Order Network Event (Rollback arrives before Start)
-    logger.info("--- Simulating Out-of-Order Rollback ---");
-    const outOfOrderTxId = "TX-OUT-404";
-    txManager.processRollback(outOfOrderTxId); // Arrives first!
-    txManager.lockTransaction(outOfOrderTxId, "ACC-002", 1500.00); // Start event arrives late
+    // Fire mock events to test the implementation directly
+    const mockTxId = "TX-8888-EVT";
+    logger.info("--- Processing Kafka Events ---");
+    txManager.lockTransaction(mockTxId, "ACC-KAFKA-1", 100.00);
+    txManager.commitTransaction(mockTxId);
 }
 
 startSagaOrchestrator().catch(err => logger.error(`Saga Orchestrator Error: ${err}`));
