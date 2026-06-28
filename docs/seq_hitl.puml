@@ -1,0 +1,29 @@
+@startuml seq_hitl
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Sequence.puml
+
+title Sequence Diagram: Human-In-The-Loop (HITL) Intercept
+
+actor "Lead Architect" as admin
+participant "Agent 4 (Governor)" as gov
+participant "HitlManager" as hitl
+participant "vLLM Inference" as llm
+participant "Slack Webhook" as slack
+participant "GitOps Pipeline" as git
+
+gov -> llm: Request: Evaluate Build vs Buy Matrix
+llm --> gov: JSON: {sovereignty: 3, ...}
+gov -> gov: Calculate Deterministic Weights
+note right of gov: Matrix result: BUILD_CUSTOM\nRisk Level: HIGH
+
+gov -> hitl: requestHumanApproval("Matrix advises Custom Build", "HIGH")
+hitl -> slack: Dispatch Alert (Slack #architecture-cab)
+note right of hitl: Node.js Execution Thread Suspended
+slack --> admin: Notification: Review Required
+
+admin -> slack: Clicks [APPROVE]
+slack --> hitl: Async Callback (Approved)
+note left of hitl: Thread Resumed
+hitl --> gov: return true
+
+gov -> git: Trigger ArgoCD Deployment
+@enduml

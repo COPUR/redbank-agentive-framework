@@ -22,7 +22,7 @@ The infrastructure is optimized for localized LLM execution using high-memory GP
 - **Event-Driven Backbone:** AWS MSK (Apache Kafka) for SAGA orchestrations and asynchronous agent triggers.
 - **State & Vector DB:** Multi-AZ Amazon RDS (PostgreSQL) with `pgvector` for embedding regulatory guidelines (PCI-DSS v4, GDPR, CBUAE Circular 3/2025).
 
-> For detailed financial teardowns and SLA thresholds, please refer to the [HLD Walkthrough](docs/HLD_Walkthrough.md).
+> For detailed financial teardowns and SLA thresholds, please refer to the [High-Level Design (HLD)](docs/HLD.md).
 
 ---
 
@@ -54,7 +54,7 @@ The framework digitizes the TOGAF ADM lifecycle, executing an automated **Archit
 4. **Phase E/F (Consensus):** Agent 4 compiles an automated slide deck and captures cryptographically signed IdP approvals from the CISO and SRE Leads.
 5. **Phase H (Reconciliation):** Agent 5 listens to physical CMDB Change Data Capture (CDC) events to perform continuous **Semantic Triangle** checks, guaranteeing the running code matches the PRD.
 
-> Detailed pipeline states are documented in the [ARB Walkthrough](docs/ARB_Walkthrough.md).
+> Detailed pipeline states are documented in the [Low-Level Design (LLD)](docs/LLD.md).
 
 ---
 
