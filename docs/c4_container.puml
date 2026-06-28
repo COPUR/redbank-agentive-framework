@@ -1,24 +1,27 @@
 @startuml c4_container
 !include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
 
-title Container Diagram: RedBank Agentive-Architecture-Framework (TypeScript Monorepo)
+title Container Diagram: Internal AI-Native Architecture
 
-System_Boundary(eks_cluster, "AWS EKS Cluster") {
-    Container(express_api, "apps/api-gateway", "Express.js", "Handles FAPI2 endpoints and Zod Validation")
-    Container(agent_pods, "apps/agent[1-5]", "Node.js", "Isolated TS microservices executing semantic logic")
-    Container(saga_orchestrator, "apps/saga-orchestrator", "Node.js", "Manages distributed transactional rollback states")
-    Container(shared_libs, "packages/*", "NPM Workspaces", "Shared Core & Security Libs imported locally")
-    Container(vllm_pod, "vLLM GPU Pod", "Python/CUDA", "Serves the LLaMA model in isolation")
+System_Boundary(vpc, "Isolated EKS Subnet") {
+    Container(agent_gateway, "Agent Gateway", "Express.js", "Cognitive Firewall & DPoP. Uses Streaming DLP.")
+    Container(temporal, "Temporal Orchestrator", "Node.js", "Stateful Actor-Model. Manages durable workflows.")
+    Container(agents, "Domain Agent Fleet", "Node.js (Agents 1-5)", "Executes bounded specialization tasks.")
+    ContainerDb(kafka, "AWS MSK", "Kafka", "Event Backbone for CDC logs.")
+    ContainerDb(vector_db, "pgvector", "PostgreSQL", "Semantic Cache & Long-Term Memory.")
 }
 
-System_Boundary(data_tier, "Data & Event Tier") {
-    ContainerDb(msk_kafka, "AWS MSK (Kafka)", "Apache Kafka", "Topics: saga-tx-events, compliance-alerts")
-    ContainerDb(rds_postgres, "RDS PostgreSQL", "PostgreSQL", "Segmented schemas for tbl_accounts and tbl_cards")
+System_Boundary(gpu_subnet, "Airgapped GPU Subnet") {
+    Container(vllm_8b, "vLLM (SLM)", "Llama-Guard-8B", "Fast cognitive routing & security.")
+    Container(vllm_70b, "vLLM (LLM)", "LLaMA-3-70B", "Complex semantic reasoning.")
 }
 
-Rel(express_api, msk_kafka, "Produces TxStarted Events")
-Rel(agent_pods, msk_kafka, "Pub/Sub integration events")
-Rel(saga_orchestrator, msk_kafka, "Consumes TxEvents & Locks State")
-Rel(agent_pods, vllm_pod, "gRPC/REST queries")
-Rel(agent_pods, rds_postgres, "SQL Vector queries")
+Rel(agent_gateway, temporal, "Triggers Intent")
+Rel(temporal, agents, "Orchestrates Workflow")
+Rel(agents, kafka, "Listens to CDC")
+Rel(agents, vector_db, "Checks Semantic Cache")
+Rel(agents, vllm_8b, "Compute-Aware Routing (askSLM)")
+Rel(agents, vllm_70b, "Compute-Aware Routing (askLLM)")
+Rel(agent_gateway, vllm_8b, "Streaming DLP")
+
 @enduml

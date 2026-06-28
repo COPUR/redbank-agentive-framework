@@ -1,22 +1,23 @@
 @startuml c4_context
 !include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
 
-title System Context Diagram: RedBank Agentive-Architecture-Framework (Monorepo)
+title System Context Diagram: RedBank AI-Native Framework
 
-Person(product_owner, "Product Owner / Architect", "Proposes architecture PRDs via Confluence")
-System_Boundary(redbank_vpc, "RedBank Sovereign VPC (CBUAE Compliant)") {
-    System(agentive_harness, "Agentive Framework Harness", "TypeScript Monorepo managing 5 specialized personas, API Gateway, and Kafka SAGA.")
-    System(local_llm, "vLLM Inference Engine", "Locally hosted LLaMA-3-70B on EKS GPU Nodes.")
-    SystemDb(pg_vector, "PostgreSQL + pgvector", "Stores regulatory embeddings & SAGA states.")
+Person(architect, "Lead Architect", "Interacts via GitOps and Slack approvals")
+Person(engineer, "Software Engineer", "Submits LLDs and JIRA PRDs")
+
+System_Boundary(redbank_aws, "RedBank AWS VPC") {
+    System(agent_fleet, "AI-Native Framework", "Multi-Agent System executing semantic workflows")
 }
-System_Ext(jira_confluence, "Atlassian Suite", "Jira Epics and Confluence XHTML pages")
-System_Ext(idp, "Enterprise IdP", "RBAC, OAuth 2.1, and ARB signatures")
-System_Ext(cmdb, "Software AG Alfabet / CMDB", "Enterprise architecture physical truth")
 
-Rel(product_owner, jira_confluence, "Writes PRDs and approves stories")
-Rel(jira_confluence, agentive_harness, "Triggers webhooks (Ingestion)")
-Rel(agentive_harness, local_llm, "Sends sanitized prompts / Receives JSON designs")
-Rel(agentive_harness, pg_vector, "Cosine similarity search for compliance")
-Rel(agentive_harness, idp, "Verifies ARB CAB stakeholder signatures")
-Rel(agentive_harness, cmdb, "Queries topology / Listens to CDC drift events")
+System_Ext(jira, "Atlassian Jira", "PRDs & Bug Tickets")
+System_Ext(jama, "Jama Software", "Compliance RTMs")
+System_Ext(cbuae, "CBUAE Mandates", "Regulatory Framework (PDF/Vectors)")
+
+Rel(engineer, agent_fleet, "Triggers Webhooks via commits")
+Rel(agent_fleet, jama, "Syncs RTMs bi-directionally")
+Rel(agent_fleet, jira, "Auto-creates Tech Debt Epics")
+Rel(agent_fleet, cbuae, "Embeds rules into Semantic Cache")
+Rel(architect, agent_fleet, "Provides HITL Sign-offs via Slack")
+
 @enduml

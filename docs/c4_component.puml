@@ -1,32 +1,22 @@
 @startuml c4_component
 !include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
 
-title Component Diagram: Multi-Agent System (Monorepo Details)
+title Component Diagram: Agent Internal Execution
 
-Container_Boundary(monorepo, "TypeScript Workspace (npm workspaces)") {
-    
-    Boundary(apps_tier, "apps/") {
-        Component(api, "api-gateway", "Express", "Routes REST traffic")
-        Component(agent1, "agent1-ingestion", "TS", "Jama/Jira Connector (RTM)")
-        Component(agent2, "agent2-topographer", "TS", "PostgreSQL DDL Generator")
-        Component(agent3, "agent3-scoper", "TS", "TRA Generator (Compliance)")
-        Component(agent4, "agent4-governor", "TS", "Build vs Buy Matrix")
-        Component(agent5, "agent5-dora", "TS", "TDI Debt Calculator")
-        Component(saga, "saga-orchestrator", "TS", "Kafka Tx State Locker")
-    }
-
-    Boundary(packages_tier, "packages/") {
-        Component(core, "@redbank/shared-core", "TS", "KafkaManager & Zod")
-        Component(security, "@redbank/security-lib", "TS", "PII Maskers & DPoP")
-    }
+Container_Boundary(agent, "Agent Node.js Pod") {
+    Component(harness_pre, "Deterministic Pre-Processor", "TypeScript", "Gathers context.")
+    Component(sanitizer, "Sanitizer", "Security Lib", "Masks PII/PANs via Regex.")
+    Component(semantic_cache, "Semantic Cache", "Shared Core", "Checks pgvector for exact semantic intent match.")
+    Component(llm_client, "vLLM Client", "Shared Core", "Routes to askSLM or askLLM. Tracks FinOps Costs.")
+    Component(zod, "Zod Validator", "Shared Core", "Validates JSON. Triggers Self-Healing Loop on fail.")
+    Component(harness_post, "Deterministic Post-Processor", "TypeScript", "Executes strict business logic (e.g., Schema Gen).")
 }
 
-ContainerDb(kafka, "Kafka Topics", "MSK", "")
+Rel(harness_pre, sanitizer, "Passes raw text")
+Rel(sanitizer, semantic_cache, "Passes sanitized text")
+Rel(semantic_cache, llm_client, "Cache Miss (Wake GPU)")
+Rel(llm_client, zod, "Returns JSON")
+Rel(zod, harness_post, "Returns validated object")
+Rel(zod, llm_client, "Throws SyntaxError (Recovery Loop)")
 
-Rel(api, core, "Imports Schemas & KafkaManager")
-Rel(api, security, "Imports DPoP")
-Rel(agent1, core, "Imports Logger")
-Rel(saga, core, "Imports KafkaManager")
-Rel(api, kafka, "Publishes events")
-Rel(saga, kafka, "Consumes events")
 @enduml

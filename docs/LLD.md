@@ -3,27 +3,32 @@
 ## 1. Introduction
 This document details the code-level implementation schemas, execution patterns, and resiliency loops operating within the `apps/` and `packages/` Monorepo boundaries.
 
-## 2. The Deterministic Sandwich Pattern
-Every Agent Microservice strictly adheres to the Sandwich execution pattern inside its `index.ts`:
+## 2. The AI-Native Execution Pattern
+Every Agent Microservice strictly adheres to the cognitive execution pattern inside its `index.ts`:
 
-1. **Top Bread (Pre-Processing):** The Agent's Node.js harness gathers context (e.g., from Kafka or Webhooks) and passes it through `Sanitizer.maskPii()` in `@redbank/security-lib`. All 16-digit PANs and PII are scrubbed.
-2. **The Meat (LLM Inference):** The sanitized context is passed to the localized `vLLMClient`.
+1. **Top Bread (Pre-Processing & Caching):** The Agent's Node.js harness gathers context and passes it through `Sanitizer.maskPii()`. It then implicitly checks the `SemanticCache`. If a vector match is found, execution skips to step 3.
+2. **The Meat (Compute-Aware Inference):** The sanitized context is passed to the localized `vLLMClient`. The client dynamically invokes `askSLM()` (cheap extraction) or `askLLM()` (heavy reasoning) based on the task requirements.
 3. **Bottom Bread (Post-Processing):** The structured JSON output is validated via Zod and passed to deterministic Business Logic classes (e.g., `JamaConnector`, `TraGenerator`) to execute system side effects.
 
 ### 2.1 Multi-Agent Component Integration (Level 3)
 ![Component Diagram](c4_component.svg)
 
-## 3. Automated Error Recovery (Self-Healing)
-LLMs are inherently non-deterministic. If the `vLLMClient` returns malformed JSON, the `Zod` schema will throw a `SyntaxError`. The Node.js client automatically catches this crash, amends the prompt with the exact Error Stack Trace, and retries the inference up to `maxRetries=3`.
+## 3. Human-In-The-Loop (HITL) & Stateful Orchestration
+Certain architectural decisions (e.g., approving a multi-million dollar Custom Build) are too critical for fully autonomous execution.
 
-![Error Recovery Sequence](seq_recovery.svg)
-
-## 4. Human-In-The-Loop (HITL) Intercepts
-Certain architectural decisions (e.g., approving a multi-million dollar Custom Build over a SaaS platform, or halting a CI/CD pipeline) are too critical for fully autonomous execution.
-
-The `@redbank/shared-core` package provides a `HitlManager`. When invoked by an Agent, it explicitly suspends the Node.js event loop, dispatches an approval payload to an external Webhook (Slack/Jira), and yields execution only upon receiving a cryptographically signed approval callback.
+We utilize **Temporal.io** to manage stateful workflows. When an agent invokes the `HitlManager`, Temporal durably persists the workflow state to disk and suspends execution. A webhook is dispatched to Slack. Once a cryptographically signed approval is received, Temporal hydrates the state and resumes the agent.
 
 ![HITL Sequence](seq_hitl.svg)
 
-## 5. Distributed SAGA Orchestration
-The `api-gateway` produces `TxStarted` events to Kafka (`AWS MSK`). The `saga-orchestrator` consumes these events, utilizing Optimistic Concurrency Control (OCC) to place pessimistic state-locks (`PENDING`, `COMMITTED`, `ROLLED_BACK`). This guarantees that late-arriving rollback events do not corrupt Core Banking ledgers.
+## 4. Zero-Trust Incident Response (Hardware Kill Switch)
+If an agent hallucinates wildly or attempts to execute unauthorized core banking commands, the framework triggers an automated Incident Response.
+
+The `KillSwitch` service autonomously severs the rogue agent by:
+1. Revoking its SPIFFE identity via the Istio Service Mesh.
+2. Scaling its Kubernetes pod down to zero.
+3. Force-closing its Kafka Event Backbone connections.
+
+![Kill Switch Sequence](seq_killswitch.svg)
+
+## 5. Automated Error Recovery (Self-Healing)
+LLMs are inherently non-deterministic. If the `vLLMClient` returns malformed JSON, the `Zod` schema will throw a `SyntaxError`. The Node.js client automatically catches this crash, amends the prompt with the exact Error Stack Trace, and retries the inference up to `maxRetries=3`.

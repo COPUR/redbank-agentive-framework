@@ -19,8 +19,8 @@ The infrastructure is optimized for localized LLM execution using high-memory GP
 
 - **Compute & Orchestration:** Amazon EKS running Node.js (`Express.js`) agent containers.
 - **AI Inference Engine:** Localized `LLaMA-3-70B` served via vLLM on AWS `g5.12xlarge` instances.
-- **Event-Driven Backbone:** AWS MSK (Apache Kafka) for SAGA orchestrations and asynchronous agent triggers.
-- **State & Vector DB:** Multi-AZ Amazon RDS (PostgreSQL) with `pgvector` for embedding regulatory guidelines (PCI-DSS v4, GDPR, CBUAE Circular 3/2025).
+- **Event-Driven Backbone:** AWS MSK (Apache Kafka)- **Cognitive Orchestration:** Temporal.io manages durable, stateful intent-driven workflows, replacing legacy stateless architectures.
+- **Security & Zero-Trust:** Streaming DLP via Security SLMs block prompt injections. Hardware Kill Switches can autonomously sever rogue agents via Istio SPIFFE revocation.mbedding regulatory guidelines (PCI-DSS v4, GDPR, CBUAE Circular 3/2025).
 
 > For detailed financial teardowns and SLA thresholds, please refer to the [High-Level Design (HLD)](docs/HLD.md).
 
@@ -73,10 +73,7 @@ The framework digitizes the TOGAF ADM lifecycle, executing an automated **Archit
 
 ## 6. C4 Architectural Diagrams (Rendered)
 
-To visualize the system across different layers of abstraction, below are the rendered C4 System diagrams representing the Monorepo architecture.
-
-### 6.1 System Context Diagram (Level 1)
-Illustrates how the RedBank Agentive Framework sits at the center of the enterprise, interacting with human product owners, identity providers, and local AI engines.
+To visualize the system across different layers ofAn Enterprise-grade, Zero-Trust Monorepo designed to autonomously engineer, orchestrate, and validate Core Banking architectures. Powered by an isolated LLaMA-3-70B model, Compute-Aware Routing, and Stateful Temporal.io workflows. sits at the center of the enterprise, interacting with human product owners, identity providers, and local AI engines.
 
 ![System Context Diagram](docs/c4_context.svg)
 
