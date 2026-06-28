@@ -3,9 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RedBank Sovereign AI | Architecture Storyboard</title>
+    <title>RedBank Sovereign AI | Enterprise Portal</title>
     <link rel="stylesheet" href="style.css">
-    <!-- Google Fonts for Mono Accents -->
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -14,28 +13,36 @@
         <aside class="sidebar">
             <div class="brand">
                 <h1>REDBANK AI</h1>
-                <p class="subtitle">AGENTIVE-FRAMEWORK v4.0</p>
+                <p class="subtitle">ENTERPRISE PORTAL v4.0</p>
             </div>
             <nav class="story-nav" id="storyNav">
-                <button class="nav-btn active" data-target="slide-context">
+                <button class="nav-btn active" data-target="slide-motivation">
                     <span class="step-num">01</span>
-                    <span class="step-label">SYSTEM CONTEXT</span>
+                    <span class="step-label">MOTIVATION & STRATEGY</span>
                 </button>
-                <button class="nav-btn" data-target="slide-container">
+                <button class="nav-btn" data-target="slide-costs">
                     <span class="step-num">02</span>
-                    <span class="step-label">CONTAINER TOPOLOGY</span>
+                    <span class="step-label">FINANCIAL OPS (COSTS)</span>
                 </button>
-                <button class="nav-btn" data-target="slide-component">
+                <button class="nav-btn" data-target="slide-arb">
                     <span class="step-num">03</span>
-                    <span class="step-label">INTERNAL EXECUTION</span>
+                    <span class="step-label">ARB COMPLIANCE</span>
                 </button>
-                <button class="nav-btn" data-target="slide-hitl">
+                <button class="nav-btn" data-target="slide-cab">
                     <span class="step-num">04</span>
-                    <span class="step-label">TEMPORAL HITL</span>
+                    <span class="step-label">CAB OPERATIONS</span>
                 </button>
-                <button class="nav-btn" data-target="slide-killswitch">
+                <button class="nav-btn" data-target="slide-hld">
                     <span class="step-num">05</span>
-                    <span class="step-label">INCIDENT RESPONSE</span>
+                    <span class="step-label">HIGH-LEVEL DESIGN</span>
+                </button>
+                <button class="nav-btn" data-target="slide-lld">
+                    <span class="step-num">06</span>
+                    <span class="step-label">LOW-LEVEL DESIGN</span>
+                </button>
+                <button class="nav-btn" data-target="slide-uml">
+                    <span class="step-num">07</span>
+                    <span class="step-label">UML ARCHITECTURE</span>
                 </button>
             </nav>
             <div class="system-status">
@@ -46,55 +53,174 @@
 
         <!-- Main Display Area -->
         <main class="viewer-area">
-            <div class="slide active" id="slide-context">
+            
+            <!-- SLIDE 1: MOTIVATION -->
+            <div class="slide active" id="slide-motivation">
                 <div class="slide-header">
-                    <h2>SYSTEM CONTEXT DIAGRAM</h2>
-                    <p class="mono-text">FILE: docs/c4_context.svg | RENDER: PLANTUML</p>
+                    <h2>01. EXECUTIVE MOTIVATION</h2>
+                    <p class="mono-text">THE SHIFT TO AI-NATIVE SYSTEMS</p>
                 </div>
-                <div class="svg-container">
-                    <img src="../../docs/c4_context.svg" alt="Context Diagram" class="uml-image">
+                <div class="content-scroll">
+                    <div class="prose-text">
+                        <h3>The Death of the SaaS Model</h3>
+                        <p>Treating Artificial Intelligence (AI) operations as predictable, standard microservice workloads (T-Shirt sizing) and forcing them into traditional cloud architecture is a fundamental design flaw. As systems scale, this lazy architectural approach leads to uncontrollable costs and performance erosion.</p>
+                        
+                        <h3>Bounded Specialization</h3>
+                        <p>The DDD concept of "Bounded Context" must evolve into <strong>"Bounded Specialization" (Role Boundaries)</strong> to define AI agent decision-making limits. We have transitioned from monolithic services to autonomous Domain Agents capable of understanding goals and reasoning.</p>
+                        
+                        <div class="highlight-box">
+                            <strong>The True Challenge:</strong> Overcoming physical bottlenecks like Time-to-First-Token (TTFT) latency, GPU memory bandwidth, and thermodynamic limits.
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            <div class="slide" id="slide-container">
+            <!-- SLIDE 2: FINOPS & COSTS -->
+            <div class="slide" id="slide-costs">
                 <div class="slide-header">
-                    <h2>CONTAINER TOPOLOGY</h2>
-                    <p class="mono-text">FILE: docs/c4_container.svg | RENDER: PLANTUML</p>
+                    <h2>02. FINANCIAL OPERATIONS</h2>
+                    <p class="mono-text">COST ANALYSIS & THERMODYNAMICS</p>
                 </div>
-                <div class="svg-container">
-                    <img src="../../docs/c4_container.svg" alt="Container Diagram" class="uml-image">
+                <div class="content-scroll">
+                    <div class="prose-text">
+                        <h3>Compute-Aware Routing (Model Cascading)</h3>
+                        <p>Waking up massive 70B parameter models for simple tasks is architectural malpractice. Our internal <code>vLLMClient</code> actively routes simple requests to ultra-fast Small Language Models (SLMs) and reserves the heavy LLM solely for complex reasoning.</p>
+                        
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Model Class</th>
+                                    <th>Use Case</th>
+                                    <th>Token Cost ($/1K)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>LLaMA-3-8B (SLM)</td>
+                                    <td>Entity Extraction, Parsing</td>
+                                    <td class="cost-good">$0.00005</td>
+                                </tr>
+                                <tr>
+                                    <td>LLaMA-3-70B (LLM)</td>
+                                    <td>Architectural Reasoning</td>
+                                    <td class="cost-heavy">$0.00040</td>
+                                </tr>
+                                <tr>
+                                    <td>pgvector Cache</td>
+                                    <td>Semantic Intent Matches</td>
+                                    <td class="cost-free">$0.00000</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        
+                        <div class="highlight-box">
+                            <strong>Semantic Caching ROI:</strong> By utilizing <code>pgvector</code>, identical intent requests bypass the GPU entirely. Returning cached answers dramatically cuts hardware fatigue and lowers TTFT to zero.
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            <div class="slide" id="slide-component">
+            <!-- SLIDE 3: ARB -->
+            <div class="slide" id="slide-arb">
                 <div class="slide-header">
-                    <h2>AGENT INTERNAL EXECUTION</h2>
-                    <p class="mono-text">FILE: docs/c4_component.svg | RENDER: PLANTUML</p>
+                    <h2>03. ARCHITECTURE REVIEW BOARD</h2>
+                    <p class="mono-text">CBUAE COMPLIANCE & ZERO-TRUST</p>
                 </div>
-                <div class="svg-container">
-                    <img src="../../docs/c4_component.svg" alt="Component Diagram" class="uml-image">
+                <div class="content-scroll">
+                    <div class="prose-text">
+                        <h3>The Sovereign Banking Vault</h3>
+                        <p>Public AI APIs violate CBUAE Data Residency laws and expose PII to multi-tenant vulnerabilities. The RedBank AI-Native Framework operates completely within an isolated, localized AWS VPC. There is <strong>no egress</strong> to public AI providers.</p>
+                        
+                        <h3>Streaming DLP & Cognitive Security</h3>
+                        <p>In an era of cognitive threats, perimeter defense is not enough. The RedBank Cognitive Gateway streams all payloads through an edge Security SLM (Llama-Guard-8B). It deterministically drops any Stored XSS or Prompt Injection attack before the payload ever reaches the internal Agent Fleet.</p>
+                        
+                        <h3>Zero-Trust Incident Response</h3>
+                        <p>If compliance is breached (e.g., an agent attempts to bypass FAPI2 and query the CDE directly), the framework executes a hardware-level <strong>Kill Switch</strong>—revoking SPIFFE identities via Istio and scaling the pod to zero replicas.</p>
+                    </div>
                 </div>
             </div>
 
-            <div class="slide" id="slide-hitl">
+            <!-- SLIDE 4: CAB -->
+            <div class="slide" id="slide-cab">
                 <div class="slide-header">
-                    <h2>HUMAN-IN-THE-LOOP (HITL)</h2>
-                    <p class="mono-text">FILE: docs/seq_hitl.svg | RENDER: PLANTUML</p>
+                    <h2>04. CHANGE ADVISORY BOARD</h2>
+                    <p class="mono-text">RESILIENCE & OPERATIONS</p>
                 </div>
-                <div class="svg-container">
-                    <img src="../../docs/seq_hitl.svg" alt="HITL Diagram" class="uml-image">
+                <div class="content-scroll">
+                    <div class="prose-text">
+                        <h3>Temporal.io Stateful Orchestration</h3>
+                        <p>Legacy Kafka Sagas are insufficient for AI orchestration. We utilize <strong>Temporal.io</strong> to persist workflow states durably to disk. When an Agent requires Human-in-the-Loop (HITL) CAB approval for a high-risk change, the Node.js thread is suspended. It waits days if necessary, resuming only upon cryptographic Slack approval.</p>
+                        
+                        <h3>Automated Self-Healing Loops</h3>
+                        <p>LLMs are inherently non-deterministic. If the <code>vLLMClient</code> returns malformed JSON, the <code>Zod</code> schema validator will throw a SyntaxError. The Node.js client automatically catches this crash, amends the prompt with the exact Error Stack Trace, and retries the inference autonomously.</p>
+                    </div>
                 </div>
             </div>
 
-            <div class="slide" id="slide-killswitch">
+            <!-- SLIDE 5: HLD -->
+            <div class="slide" id="slide-hld">
                 <div class="slide-header">
-                    <h2>ZERO-TRUST KILL SWITCH</h2>
-                    <p class="mono-text">FILE: docs/seq_killswitch.svg | RENDER: PLANTUML</p>
+                    <h2>05. HIGH-LEVEL DESIGN</h2>
+                    <p class="mono-text">SYSTEM TOPOLOGY</p>
                 </div>
-                <div class="svg-container">
-                    <img src="../../docs/seq_killswitch.svg" alt="Kill Switch Diagram" class="uml-image">
+                <div class="content-scroll">
+                    <div class="prose-text">
+                        <h3>Isolated EKS Subnets</h3>
+                        <p>The Monorepo is split into deployable microservices running on EKS. The core backend relies on AWS MSK (Kafka) for CDC event listening, and PostgreSQL for vector similarity searches.</p>
+                        
+                        <h3>Airgapped GPU Subnet</h3>
+                        <p>The inference engines (8B SLM and 70B LLM) run on <code>g5.12xlarge</code> instances deep within the VPC, protected by strict SG rules preventing lateral internet access.</p>
+                    </div>
+                    <div class="svg-container-small">
+                        <img src="../../docs/c4_container.svg" alt="Container Diagram" class="uml-image">
+                    </div>
                 </div>
             </div>
+
+            <!-- SLIDE 6: LLD -->
+            <div class="slide" id="slide-lld">
+                <div class="slide-header">
+                    <h2>06. LOW-LEVEL DESIGN</h2>
+                    <p class="mono-text">THE DETERMINISTIC SANDWICH PATTERN</p>
+                </div>
+                <div class="content-scroll">
+                    <div class="prose-text">
+                        <p>AI hallucinations are mitigated by wrapping the LLM engine in a deterministic Node.js harness. The AI only outputs JSON, while the harness executes the actual code.</p>
+                        
+                        <ol class="tech-list">
+                            <li><strong>Pre-Processing:</strong> The Agent's harness gathers context, passes it through <code>Sanitizer.maskPii()</code>, and checks the <code>SemanticCache</code>.</li>
+                            <li><strong>Inference:</strong> Context hits the local <code>vLLMClient</code> where Compute-Aware Routing (askSLM vs askLLM) is applied.</li>
+                            <li><strong>Post-Processing:</strong> The JSON output is validated via Zod and passed to deterministic Business Logic classes (e.g., SchemaGen, KafkaPublish).</li>
+                        </ol>
+                    </div>
+                    <div class="svg-container-small">
+                        <img src="../../docs/c4_component.svg" alt="Component Diagram" class="uml-image">
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLIDE 7: UML GALLERY -->
+            <div class="slide" id="slide-uml">
+                <div class="slide-header">
+                    <h2>07. UML ARCHITECTURE</h2>
+                    <p class="mono-text">FULL DIAGRAM GALLERY</p>
+                </div>
+                <div class="content-scroll gallery">
+                    <div class="gallery-item">
+                        <h4>System Context</h4>
+                        <img src="../../docs/c4_context.svg" alt="Context" class="uml-image">
+                    </div>
+                    <div class="gallery-item">
+                        <h4>Temporal HITL Flow</h4>
+                        <img src="../../docs/seq_hitl.svg" alt="HITL" class="uml-image">
+                    </div>
+                    <div class="gallery-item">
+                        <h4>Incident Response Kill Switch</h4>
+                        <img src="../../docs/seq_killswitch.svg" alt="Kill Switch" class="uml-image">
+                    </div>
+                </div>
+            </div>
+
         </main>
     </div>
 
