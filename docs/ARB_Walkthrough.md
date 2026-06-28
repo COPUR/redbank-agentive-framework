@@ -27,9 +27,9 @@ Instead of manual slide creation, **Agent 4** compiles an 8-slide ARB/CAB presen
 
 #### Slide 4: Security & Zero-Trust
 - Outlines the security boundaries implemented:
-  - FAPI2 / DPoP Token-Binding (`app/security/cde_verifier.js`).
-  - Zero-Trust Real-time Log Sanitization (`app/security/log_sanitizer.js`).
-  - PII and PAN Masking (`app/security/pii_masker.js`).
+  - FAPI2 / DPoP Token-Binding (`packages/security-lib/`).
+  - Zero-Trust Real-time Log Sanitization (`packages/security-lib/`).
+  - PII and PAN Masking (`packages/security-lib/`).
 
 #### Slide 5: Infrastructure & Sovereign Deployment (Agent 2 Topographer)
 - Topology map querying GraphQL CMDB APIs.

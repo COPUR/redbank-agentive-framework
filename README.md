@@ -30,8 +30,8 @@ The infrastructure is optimized for localized LLM execution using high-memory GP
 Our architecture cleanly maps to the standard TOGAF BDAT domains, ensuring every component has a distinct bounded context:
 
 - **Business Architecture:** Automated Jira/Confluence integration (via Agent 1) ensures BIAN (Banking Industry Architecture Network) domain alignment (e.g., Consumer Account, Card Authorization). Comala Workflows enforce strict PRD lifecycles.
-- **Data Architecture:** Database-per-service isolation for Open Banking. `tbl_accounts` and `tbl_cards` are physically separated to prevent lateral transit. A zero-trust Data Masking layer (`pii_masker.js`) intercepts and strips raw IBANs/PANs before they reach logging streams.
-- **Application Architecture:** Low-level FAPI2-compliant API schemas (`app/models.js` utilizing Zod) validate inbound requests. Multi-agent pods process design drift continuously.
+- **Data Architecture:** Database-per-service isolation for Open Banking. `tbl_accounts` and `tbl_cards` are physically separated to prevent lateral transit. A zero-trust Data Masking layer (`packages/security-lib/`) intercepts and strips raw IBANs/PANs before they reach logging streams.
+- **Application Architecture:** Low-level FAPI2-compliant API schemas (`packages/shared-core/` utilizing Zod) validate inbound requests. Multi-agent pods process design drift continuously.
 - **Technology Architecture:** Containerized microservices (AWS EKS), Event Streaming (AWS MSK Kafka), and localized Sovereign AI (vLLM on GPU nodes).
 
 ---
@@ -58,106 +58,33 @@ The framework digitizes the TOGAF ADM lifecycle, executing an automated **Archit
 
 ---
 
-## 4. C4 Architectural Diagrams (PlantUML)
+## 6. C4 Architectural Diagrams (Rendered)
 
-To visualize the system across different layers of abstraction, below are the C4 PlantUML diagrams representing the Context, Container, and Component scenarios.
+To visualize the system across different layers of abstraction, below are the rendered C4 System diagrams representing the Monorepo architecture.
 
-### 4.1 System Context Diagram (Level 1)
+### 6.1 System Context Diagram (Level 1)
 Illustrates how the RedBank Agentive Framework sits at the center of the enterprise, interacting with human product owners, identity providers, and local AI engines.
 
-```plantuml
-@startuml v2_c4_context
-!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+![System Context Diagram](docs/c4_context.svg)
 
-title System Context Diagram: RedBank Agentive-Architecture-Framework
-
-Person(product_owner, "Product Owner / Architect", "Proposes architecture PRDs via Confluence")
-System_Boundary(redbank_vpc, "RedBank Sovereign VPC (CBUAE Compliant)") {
-    System(agentive_harness, "Agentive Framework Harness", "Node.js ecosystem managing 5 specialized personas, security gates, and costing.")
-    System(local_llm, "vLLM Inference Engine", "Locally hosted LLaMA-3-70B on EKS GPU Nodes.")
-    SystemDb(pg_vector, "PostgreSQL + pgvector", "Stores regulatory embeddings & SAGA states.")
-}
-System_Ext(jira_confluence, "Atlassian Suite", "Jira Epics and Confluence XHTML pages")
-System_Ext(idp, "Enterprise IdP", "RBAC, OAuth 2.1, and ARB signatures")
-System_Ext(cmdb, "Software AG Alfabet / CMDB", "Enterprise architecture physical truth")
-
-Rel(product_owner, jira_confluence, "Writes PRDs and approves stories")
-Rel(jira_confluence, agentive_harness, "Triggers webhooks (Ingestion)")
-Rel(agentive_harness, local_llm, "Sends sanitized prompts / Receives JSON designs")
-Rel(agentive_harness, pg_vector, "Cosine similarity search for compliance")
-Rel(agentive_harness, idp, "Verifies ARB CAB stakeholder signatures")
-Rel(agentive_harness, cmdb, "Queries topology / Listens to CDC drift events")
-@enduml
-```
-
-### 4.2 Container Diagram (Level 2)
+### 6.2 Container Diagram (Level 2)
 Breaks down the Application Architecture into its isolated execution boundaries inside AWS EKS.
 
-```plantuml
-@startuml v2_c4_container
-!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+![Container Diagram](docs/c4_container.svg)
 
-title Container Diagram: RedBank Agentive-Architecture-Framework
+### 6.3 Component Diagram: Multi-Agent Logic (Level 3)
+Explores the internal components of the Node.js Agent Pods, specifically mapping the Five Agent Personas, API Gateway, and Shared Libraries.
 
-System_Boundary(eks_cluster, "AWS EKS Cluster") {
-    Container(express_api, "Express.js API Gateway", "Node.js", "Handles FAPI2 endpoints and routing")
-    Container(agent_pods, "Multi-Agent Pods", "Node.js", "Agents 1-5 executing semantic triangle and costing logic")
-    Container(saga_orchestrator, "Saga Orchestrator", "Node.js", "Manages distributed transactional rollback states")
-    Container(vllm_pod, "vLLM GPU Pod", "Python/CUDA", "Serves the LLaMA model in isolation")
-}
-
-System_Boundary(data_tier, "Data & Event Tier") {
-    ContainerDb(msk_kafka, "AWS MSK (Kafka)", "Apache Kafka", "Topics: arch-ingestion, compliance-alerts, saga-tx-events")
-    ContainerDb(rds_postgres, "RDS PostgreSQL", "pgvector", "Segmented schemas for Accounts, Cards, and Regulations")
-}
-
-Rel(express_api, agent_pods, "Delegates workflows")
-Rel(agent_pods, vllm_pod, "gRPC/REST queries (Sanitized)")
-Rel(agent_pods, msk_kafka, "Pub/Sub integration events")
-Rel(saga_orchestrator, msk_kafka, "Consumes SAGA TX events")
-Rel(agent_pods, rds_postgres, "SQL Vector queries")
-@enduml
-```
-
-### 4.3 Component Diagram: Multi-Agent Logic (Level 3)
-Explores the internal components of the Node.js Agent Pods, specifically mapping the Five Agent Personas and Security Guardrails.
-
-```plantuml
-@startuml v2_c4_component
-!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
-
-title Component Diagram: Node.js Multi-Agent System
-
-Container_Boundary(agent_container, "Agent Microservices (Node.js)") {
-    Component(agent1, "Agent 1: Ingestion", "Node.js", "Parses Confluence PRDs & maps to BIAN domains.")
-    Component(agent2, "Agent 2: Topographer", "Node.js", "Queries CMDB & calculates EKS/GPU cost footprints.")
-    Component(agent3, "Agent 3: Compliance Scoper", "Node.js", "Checks pgvector PCI/CBUAE rules & enforces hard-stops.")
-    Component(agent4, "Agent 4: Governor", "Node.js", "Generates ARB slides & captures IdP sign-offs.")
-    Component(agent5, "Agent 5: DORA Auditor", "Node.js", "Performs Semantic Triangle drift checks against physical CDC.")
-    
-    Component(security_filter, "Zero-Trust Interceptor", "Node.js", "Filters PII (IBANs/PANs) and enforces DPoP tokens (app/security/).")
-}
-
-ContainerDb(kafka, "Kafka Topics", "MSK", "")
-System_Ext(llm, "vLLM Backend", "")
-
-Rel(agent1, security_filter, "Sanitizes context")
-Rel(security_filter, llm, "Passes safe prompt")
-Rel(llm, agent3, "Returns generated LLD")
-Rel(agent3, kafka, "Publishes compliance block/allow events")
-Rel(agent4, kafka, "Listens to approval states")
-Rel(agent5, kafka, "Listens to CMDB CDC")
-@enduml
-```
+![Component Diagram](docs/c4_component.svg)
 
 ---
 
-## 5. Low-Level Design (LLD) Implementation Notes
-The implementation is strictly typed and validated using modern paradigms:
-- **Express Routes:** FAPI2 enforced APIs defined in `app/main.js`.
-- **Zod Schemas:** Found in `app/models.js` to strictly parse and validate inbound Kafka payloads and HTTP requests.
-- **KafkaJS:** Powering the `SagaOrchestrator` (`app/services/saga_orchestrator.js`) to provide compensation logic in the event of Core Banking timeouts.
+## 7. Low-Level Design (LLD) Implementation Notes
+The implementation is strictly typed and managed within an `npm workspaces` Monorepo:
+- **Express Routes:** FAPI2 enforced APIs defined in `apps/api-gateway/src/routes.ts`.
+- **Zod Schemas:** Found in `packages/shared-core/` to strictly parse and validate inbound Kafka payloads and HTTP requests.
+- **KafkaJS:** Powering the `apps/saga-orchestrator/` to provide compensation logic in the event of Core Banking timeouts.
 - **Node-Postgres (`pg`):** Driving vector similarity matching inside the Security Scoper and DB Migrations.
 
-## 6. Deployment
-Refer to the embedded `Dockerfile` in the repository root for building the Node.js agent image. GitOps synchronization is handled externally via ArgoCD targeting our EKS manifest repository.
+## 8. Deployment
+Refer to the embedded `Dockerfile` inside each `apps/*` directory for building the isolated Node.js agent images. GitOps synchronization is handled externally via ArgoCD targeting our EKS manifest repository.

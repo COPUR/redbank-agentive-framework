@@ -1,0 +1,24 @@
+@startuml c4_container
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+title Container Diagram: RedBank Agentive-Architecture-Framework (TypeScript Monorepo)
+
+System_Boundary(eks_cluster, "AWS EKS Cluster") {
+    Container(express_api, "apps/api-gateway", "Express.js", "Handles FAPI2 endpoints and Zod Validation")
+    Container(agent_pods, "apps/agent[1-5]", "Node.js", "Isolated TS microservices executing semantic logic")
+    Container(saga_orchestrator, "apps/saga-orchestrator", "Node.js", "Manages distributed transactional rollback states")
+    Container(shared_libs, "packages/*", "NPM Workspaces", "Shared Core & Security Libs imported locally")
+    Container(vllm_pod, "vLLM GPU Pod", "Python/CUDA", "Serves the LLaMA model in isolation")
+}
+
+System_Boundary(data_tier, "Data & Event Tier") {
+    ContainerDb(msk_kafka, "AWS MSK (Kafka)", "Apache Kafka", "Topics: saga-tx-events, compliance-alerts")
+    ContainerDb(rds_postgres, "RDS PostgreSQL", "PostgreSQL", "Segmented schemas for tbl_accounts and tbl_cards")
+}
+
+Rel(express_api, msk_kafka, "Produces TxStarted Events")
+Rel(agent_pods, msk_kafka, "Pub/Sub integration events")
+Rel(saga_orchestrator, msk_kafka, "Consumes TxEvents & Locks State")
+Rel(agent_pods, vllm_pod, "gRPC/REST queries")
+Rel(agent_pods, rds_postgres, "SQL Vector queries")
+@enduml
