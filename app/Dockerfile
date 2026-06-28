@@ -1,12 +1,19 @@
-# Agentive Container Dockerfile
-# Java/Spring Boot equivalents are compiled and deployed using this
+# Agentive Container Dockerfile (Node.js)
+# Node.js Express API Equivalents
 
-FROM python:3.11-slim
+FROM node:20-slim
 
 WORKDIR /app
-COPY . /app
 
-# Install dependencies (to be added)
-# RUN pip install -r requirements.txt
+# Copy package.json and install dependencies
+COPY package*.json ./
+RUN npm install
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Copy application files
+COPY . .
+
+# Expose port
+EXPOSE 8000
+
+# Start the application
+CMD ["node", "app/main.js"]
