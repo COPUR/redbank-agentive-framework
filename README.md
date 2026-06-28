@@ -26,7 +26,26 @@ The infrastructure is optimized for localized LLM execution using high-memory GP
 
 ---
 
-## 3. The ARB / CAB Procedural Governance
+## 3. The BDAT Approach (Business, Data, Application, Technology)
+Our architecture cleanly maps to the standard TOGAF BDAT domains, ensuring every component has a distinct bounded context:
+
+- **Business Architecture:** Automated Jira/Confluence integration (via Agent 1) ensures BIAN (Banking Industry Architecture Network) domain alignment (e.g., Consumer Account, Card Authorization). Comala Workflows enforce strict PRD lifecycles.
+- **Data Architecture:** Database-per-service isolation for Open Banking. `tbl_accounts` and `tbl_cards` are physically separated to prevent lateral transit. A zero-trust Data Masking layer (`pii_masker.js`) intercepts and strips raw IBANs/PANs before they reach logging streams.
+- **Application Architecture:** Low-level FAPI2-compliant API schemas (`app/models.js` utilizing Zod) validate inbound requests. Multi-agent pods process design drift continuously.
+- **Technology Architecture:** Containerized microservices (AWS EKS), Event Streaming (AWS MSK Kafka), and localized Sovereign AI (vLLM on GPU nodes).
+
+---
+
+## 4. Strategy, Tech Radar, & Governance
+RedBank enforces continuous architectural change management without blocking engineering velocity:
+
+- **Enterprise Tech Radar:** Agent 5 automatically monitors the CI/CD pipeline, cataloging technologies into ADOPT (e.g., Kafka MSK), TRIAL (pgvector), ASSESS (Braintrust AI), and HOLD (Monolithic Oracle).
+- **Technical Debt Index (TDI):** A programmatic Debt Management Engine calculates complexity and assigns risk weights, automatically injecting `TECH-DEBT-REFACTOR` tasks into the Jira backlog for high-coupling violations.
+- **Strategic Decision Helper:** An automated Build-vs-Buy matrix assesses proposed solutions against Sovereignty Compliance (30%), API Customization (20%), SLA (25%), and TCO (25%) before allowing GitOps deployment.
+
+---
+
+## 5. The ARB / CAB Procedural Governance
 The framework digitizes the TOGAF ADM lifecycle, executing an automated **Architectural Review Board (ARB)** process:
 
 1. **Phase A (Ingestion):** Jira webhooks capture Confluence PRDs. 
