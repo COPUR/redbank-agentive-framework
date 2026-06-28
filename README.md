@@ -24,6 +24,19 @@ The infrastructure is optimized for localized LLM execution using high-memory GP
 
 > For detailed financial teardowns and SLA thresholds, please refer to the [High-Level Design (HLD)](docs/HLD.md).
 
+## 5. Executive & Presales Documentation
+
+To present this framework to internal stakeholders and external clients, please utilize the following generated assets:
+
+- 📊 **Architecture Review Board:** [ARB Presentation Deck](docs/presentation_ARB.md) (For CISO / Enterprise Architects)
+- 📊 **Change Advisory Board:** [CAB Presentation Deck](docs/presentation_CAB.md) (For SREs / Release Managers)
+- 💼 **Sales Engineering:** [Proof of Concept (PoC) Guide](docs/presales_PoC.md) (Live Demo Guide)
+- 💼 **Commercial Presales:** [Request for Proposal (RFP) Response](docs/presales_RFP.md) (Vendor Capability Matrix)
+
+---
+
+## 6. Installation & Initialization
+
 ---
 
 ## 3. The BDAT Approach (Business, Data, Application, Technology)
