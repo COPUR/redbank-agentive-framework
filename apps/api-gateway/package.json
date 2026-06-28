@@ -1,0 +1,13 @@
+{
+  "name": "@redbank/api-gateway",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@redbank/shared-core": "*",
+    "@redbank/security-lib": "*",
+    "express": "^4.18.2"
+  }
+}

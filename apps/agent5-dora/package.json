@@ -1,0 +1,12 @@
+{
+  "name": "@redbank/agent5-dora",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@redbank/shared-core": "*",
+    "@redbank/security-lib": "*"
+  }
+}

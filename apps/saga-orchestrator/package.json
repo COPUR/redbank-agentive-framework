@@ -1,0 +1,12 @@
+{
+  "name": "@redbank/saga-orchestrator",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@redbank/shared-core": "*",
+    "@redbank/security-lib": "*"
+  }
+}
