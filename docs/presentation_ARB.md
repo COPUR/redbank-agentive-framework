@@ -72,7 +72,7 @@ AI-native isolation — and by stating precisely what is implemented today.
 
 ## Slide 6: What is implemented today
 
-**Title:** Reference implementation, version 2.3.0
+**Title:** Reference implementation, version 2.4.0
 
 - Implemented and tested (277 tests, offline CI, end-to-end fleet over HTTP): cognitive core with Zod
   contracts, grounding (hallucination detection against the request, the ubiquitous language and the

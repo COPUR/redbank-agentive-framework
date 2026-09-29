@@ -34,7 +34,7 @@ export * from './ports/git';
 export { HttpError, PayloadTooLargeError, RemoteCallError } from './http/errors';
 export { ServiceAuth, resolveServiceToken, generateServiceToken, DEV_SERVICE_TOKEN } from './http/service_auth';
 export type { ServicePrincipal, ServiceAuthOptions } from './http/service_auth';
-export { JsonRouter, createJsonServer, listen, closeServer, header, remoteAddress, sendJson, readBody } from './http/server';
+export { JsonRouter, createJsonServer, listen, closeServer, header, remoteAddress, sendJson, readBody, resolveStaticFile } from './http/server';
 export type { HttpRequestContext, HttpResponse, RouteHandler, JsonServerOptions } from './http/server';
 export { TokenBucketRateLimiter, RateLimitedError } from './http/rate_limit';
 export type { RateLimiterOptions, RateLimitDecision } from './http/rate_limit';

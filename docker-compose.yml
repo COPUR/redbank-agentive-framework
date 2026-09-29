@@ -1,9 +1,10 @@
 # Local orchestration of the framework (serve mode: every container is a long-running service).
 #
-#   docker compose up                               # gateway + orchestrator + 5 governance agents + 7 domain agents (mock mode)
+#   docker compose up                               # gateway + orchestrator + console + 5 governance agents + 7 domain agents (mock mode)
 #   docker compose --profile infra up postgres      # PostgreSQL + pgvector with the migrations applied
 #
 #   curl -s localhost:8080/healthz                  # gateway
+#   open http://localhost:8083                      # console: HITL approvals, observation, workflows
 #   docker compose exec orchestrator node -e "fetch('http://127.0.0.1:8082/healthz').then(r=>r.json()).then(j=>console.log(JSON.stringify(j,null,2)))"
 #
 # Everything runs in mock mode by default so it works with no GPU and no
@@ -48,6 +49,36 @@ services:
       SLACK_SIGNING_SECRET: ${SLACK_SIGNING_SECRET:-}
     ports: ["8080:8080"]
     depends_on: [orchestrator]
+
+  console:
+    <<: *app
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args: { APP: console-ui }
+    environment:
+      <<: *app-env
+      CONSOLE_PORT: "8083"
+      # The console sits behind an identity-aware proxy in production; locally the header is a label only.
+      CONSOLE_USER_HEADER: x-forwarded-user
+      CONSOLE_TRUST_PROXY_AUTH: ${CONSOLE_TRUST_PROXY_AUTH:-false}
+      ORCHESTRATOR_URL: http://orchestrator:8082
+      GATEWAY_URL: http://gateway:8080
+      AGENT_ENDPOINTS: >-
+        agent1=http://agent1-ingestion:8081,
+        agent2=http://agent2-topographer:8081,
+        agent3=http://agent3-scoper:8081,
+        agent4=http://agent4-governor:8081,
+        agent5=http://agent5-dora:8081,
+        accounts=http://domain-accounts:8081,
+        cards=http://domain-cards:8081,
+        payments=http://domain-payments:8081,
+        lending=http://domain-lending:8081,
+        customer=http://domain-customer:8081,
+        ledger=http://domain-ledger:8081,
+        open-finance=http://domain-open-finance:8081
+    ports: ["8083:8083"]
+    depends_on: [orchestrator, gateway]
 
   orchestrator:
     <<: *app

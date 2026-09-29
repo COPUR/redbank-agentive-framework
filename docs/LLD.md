@@ -1,6 +1,6 @@
 # Low-Level Design (LLD)
 
-**System:** RedBank Agentive-Architecture-Framework · **Version:** 2.3.0 · **Classification:** RESTRICTED / INTERNAL
+**System:** RedBank Agentive-Architecture-Framework · **Version:** 2.4.0 · **Classification:** RESTRICTED / INTERNAL
 
 This document describes the code as it is. Every section names the module it documents; when in doubt, the
 tests next to each module (`*.test.ts`) are the executable specification. Target-state material that is not
@@ -73,6 +73,8 @@ apps/domain-agent/src          schemas.ts (ServiceRequest/Design/Blueprint) · p
 apps/agent-gateway/src         server.ts (routes, rate limit, attachments), openapi.ts, ports.ts, orchestrator_client.ts, approval_sinks.ts, dispatcher.ts, main.ts
 apps/temporal-orchestrator/src workflow.ts (model), state_store.ts, runtime.ts, server.ts (API), main.ts,
                                workflows/{local_activities, provision_sovereign_ledger, develop_domain_microservice, develop_estate}.ts
+apps/console-ui/src            approvals.ts (HITL queue derived from suspended workflows), metrics.ts (scrape + fold), orchestrator.ts (client),
+                               identity.ts (proxy header → user), server.ts (BFF routes + static page), main.ts; public/{index.html, styles.css, app.js}
 tools/e2e/src                  fleet.test.ts — gateway + orchestrator + 12 workers over real sockets;
                                fitness.test.ts — architecture fitness functions (the ADRs' Governance lines)
 ```
@@ -263,8 +265,14 @@ counts, cache hits and savings; `bootstrapAgent` prints them per run and puts `c
   awaits `gateway.request()`. With `requireVerifiedEvidence` (set by `createRuntime()` in live mode) an
   *approval* whose evidence is unverified is converted into a denial. Every decision is published to
   `Topics.HITL_DECISIONS`.
-* `ApprovalDecision.evidence = { type: 'mock' | 'policy' | 'slack-signature' | 'manual-callback', verified }`.
+* `ApprovalDecision.evidence = { type: 'mock' | 'policy' | 'slack-signature' | 'manual-callback' | 'console-sso', verified }`.
   Only decisions that arrived through a verified channel are `verified: true`; Agent 4 logs which it received.
+  `console-sso` is the console's channel (§13): verified only when the console trusts the identity-aware
+  proxy in front of it.
+* A workflow suspended on an approval carries a structured `awaiting` (`requestId`, `context`, `riskLevel`,
+  `agentId`, `requestedAt`, `metadata { kind: 'approval-gate' | 'grounding-review' | 'domain-assignment', subject,
+  … }`), which is what the console's queue is made of — the orchestrator's state is the only record of what
+  is pending.
 * `PendingApprovalRegistry.wait(request, timeoutMs)` / `resolve(decision)`: the in-process bridge between an
   agent waiting for a decision and whoever receives it (the gateway callback, a test). It deliberately keeps
   the event loop alive; timeouts raise `ApprovalTimeoutError`.
@@ -495,21 +503,68 @@ One codebase, one worker per domain (`REDBANK_DOMAIN`), activities `<domain>.des
   `docs/CONTEXT_MAP.mmd`), `develop()` (both; writes `<outputDir>/<serviceName>/` when configured →
   `service.scaffolded`). Requests for another domain are refused.
 
+## 13. Console (`apps/console-ui`)
+
+The console is the surface for the people the workflows wait on. It is a **backend-for-frontend**: the
+process holds the internal service token and the fleet's addresses; the browser receives a static page and
+talks only to the console. Nothing is stored in the console — the HITL queue is *derived* from the
+orchestrator's suspended workflows, decisions are recorded by the orchestrator in the workflow outputs, and
+the observation view is one on-demand scrape of every service's `/healthz` and `/metrics` (Prometheus keeps
+the history).
+
+| Route | Behaviour | Responses |
+| :-- | :-- | :-- |
+| `GET /healthz` · `GET /metrics` | Liveness with the configuration summary; Prometheus exposition (`console_decisions_total{kind,outcome}`) | 200 |
+| `GET /api/session` | Who the console thinks you are (`resolveUser()`: the proxy header when present and well-formed, otherwise the development user), the mode, the version, whether decisions count as verified, and the notice to show | 200 |
+| `GET /api/approvals` | `states()` → `toPendingApproval()` per suspended workflow: kind (`cab-gate`, `grounding-review`, `domain-assignment`, `approval`) from `awaiting.metadata.kind` or the context prefix; subject, risk, requester, agent, `requestedAt` (from `awaiting`, the history's suspension entry, or `updatedAt`); kind-specific detail shaped from the earlier steps' outputs — design summary (`designService.blueprint`), regulatory scan (`scanDesign.verdict` / `tra`), build-vs-buy (`evaluateBuildVsBuy.matrix`), tech debt (`assessTechDebt.debt`), ungrounded terms with path, message and the closest known term (`metadata.issues`), unmapped contexts with the domains to pick from and what is already mapped (`proposeTopology`) | 200 `{ pending, count, takenAt }` · 502 `ORCHESTRATOR_UNAVAILABLE` |
+| `POST /api/approvals/:id/decision` `{ approved, comment?, assignments? }` | Requires `x-requested-with: console` (a same-origin fetch sets it; a cross-site form cannot) and a user (401 otherwise). Domain assignments are composed into the `<context>=<domain>; …` comment `fleet.assignDomains` parses (the note on its own line). Delivered as `approver: console:<user>`, `evidence: { type: 'console-sso', verified }` to `POST /v1/approvals/:id` | 200 `{ workflowId, requestId, status, decision }` · 400 · 401 `NOT_SIGNED_IN` · 403 `FORBIDDEN` · 404 `UNKNOWN_APPROVAL` · 409 `ALREADY_DECIDED` · 502 |
+| `GET /api/decisions` | Every `approval` found in any workflow output (`decisionsOf()`), newest first, with subject, approver, evidence and step | 200 |
+| `GET /api/workflows` · `GET /api/workflows/:id` | Summaries sorted by `updatedAt` with a `byStatus` breakdown; one full state with `timelineOf(history)`: one row per step with outcome (`running`, `suspended`, `completed`, `halted`, `failed`), duration, retries and the time spent suspended (workflow-level `halted`/`failed` close the in-flight step) | 200 · 404 |
+| `POST /api/workflows/:id/recover` | Same-origin header + user; re-runs the in-flight step of a RUNNING workflow through the orchestrator | 200 · 403 · 404 · 409 `NOT_RECOVERABLE` |
+| `GET /api/observation` | `observe(targets)`: concurrent scrape of orchestrator, gateway (`GATEWAY_URL`) and every `AGENT_ENDPOINTS` entry (a target that does not answer is reported down, never thrown); samples tagged with the target name and folded by `summarise()` into inference tiers (calls, cost, prompt/cached/completion tokens, p50/p95 from `inference_request_duration_seconds`), cache, escalations, cloud requests, circuit events, grounding outcomes and issues, vocabulary lookups and prompt matches, gateway intents/approvals/rate limiting/webhooks, workflow transitions, signals, retries, activities, dead letters, kill switch, pull requests, HTTP requests and 5xx per target | 200 |
+| `GET /*` | The static page (`public/`): `index.html`, `styles.css`, `app.js`; unknown extension-less paths fall back to the page, `/api/*` never does, unknown extensions and any path escaping the directory are refused (`resolveStaticFile()`) | 200 · 404 |
+
+Identity (`identity.ts`): the console never authenticates humans. Behind the identity-aware proxy
+(`CONSOLE_TRUST_PROXY_AUTH=true`; the mesh policy makes the ingress gateway the console's only caller) the
+`CONSOLE_USER_HEADER` value is the identity and the evidence is verified. Otherwise the header — or
+`dev.user` — is a label, the evidence is unverified and a live orchestrator converts the approval into a
+denial (§7), which is the safe failure. The page shows which of the two it is in the session chip and the
+banner.
+
+The page (`public/app.js`, no build step, no dependencies) renders three views from the API: **Approvals**
+(filterable queue, detail panel with the evidence for the kind, two-step approve/deny with a comment, domain
+pickers for assignments, a prefill of suggested term replacements for design reviews, recent decisions),
+**Observation** (KPI tiles, single-colour bar charts drawn as inline SVG at the figure's real width with hover
+tooltips and a table view under each, status colours only for states and always with an icon and label, the
+services table) and **Workflows** (status tiles that filter, the table, the step timeline, history, outputs,
+recovery). Everything from the API lands in the DOM through `textContent`; polling pauses when the tab is
+hidden; a refresh that changes nothing leaves a comment being typed alone.
+
+`main.ts` serves (`AGENT_MODE=serve` or live mode; `ORCHESTRATOR_URL` is mandatory) or plays the self-demo: a
+scripted orchestrator that checks the service token and holds one estate workflow waiting on a domain
+assignment; the console takes the decision through its own API and the demo verifies the orchestrator
+received it.
+
+## 14. Build and delivery
+
 * `tsc -b` with project references (`tsconfig.json` at the root lists every workspace; each workspace
   references the packages it imports), `composite`/`declaration`/`sourceMap` on, `types: ["node"]`
   (required by TypeScript ≥ 6), CommonJS output (`module: Node16` without `"type": "module"`).
 * Images: root `Dockerfile` (`ARG APP`), build stage installs workspaces and compiles, prunes tests and dev
-  dependencies; runtime stage is `node:22-slim`, non-root, `REDBANK_MODE=live`, `AGENT_MODE=serve`,
-  `LOG_FORMAT=json`, with a health check on the app's own port (`node apps/<app>/dist/main.js`).
-  `apps/<app>/Dockerfile` are copies with `APP` preset.
+  dependencies and copies every `apps/<app>/public` into its `dist/public`; runtime stage is `node:22-slim`,
+  non-root, `REDBANK_MODE=live`, `AGENT_MODE=serve`, `LOG_FORMAT=json`, with a health check on the app's own
+  port (`node apps/<app>/dist/main.js`). `apps/<app>/Dockerfile` are copies with `APP` preset.
 * `docker-compose.yml`: the whole fleet in serve mode — `gateway` (8080), `orchestrator` (with
-  `AGENT_ENDPOINTS` and `GENERATED_DIR` on its volume), five governance agents and seven domain agents (one
-  `domain-<id>` service per `REDBANK_DOMAIN`); `--profile infra` adds pgvector with `data/migrations` applied.
-* `deploy/k8s`: Kustomize base (namespaces `gateway` / `orchestration` / `agents`, ConfigMap and Secret
-  templates, Deployments and Services, the orchestrator as a one-replica StatefulSet with its own volume,
-  Agent 3 kill-switch RBAC, Istio STRICT and caller
-  allow-lists, default-deny NetworkPolicies, Prometheus `PodMonitor`) with `mock` and `live` overlays; the
-  live overlay deletes the template Secrets (`$patch: delete`) and adds `ExternalSecret`s from AWS Secrets
-  Manager plus the live configuration (engine, embeddings, Git provider, rate limit, `CLOUD_LLM_ALLOWED=false`).
+  `AGENT_ENDPOINTS` and `GENERATED_DIR` on its volume), `console` (8083, in front of the orchestrator, the
+  gateway and every agent), five governance agents and seven domain agents (one `domain-<id>` service per
+  `REDBANK_DOMAIN`); `--profile infra` adds pgvector with `data/migrations` applied.
+* `deploy/k8s`: Kustomize base (namespaces `gateway` / `orchestration` / `agents` / `console`, ConfigMap and
+  Secret templates, Deployments and Services, the orchestrator as a one-replica StatefulSet with its own
+  volume, the console reachable only from the identity-aware ingress and allowed only to read workflows,
+  deliver decisions, recover and scrape, Agent 3 kill-switch RBAC, Istio STRICT and caller allow-lists,
+  default-deny NetworkPolicies, Prometheus `PodMonitor`) with `mock` and `live` overlays; the live overlay
+  deletes the template Secrets (`$patch: delete`) and adds `ExternalSecret`s from AWS Secrets Manager plus the
+  live configuration (engine, embeddings, Git provider, rate limit, `CLOUD_LLM_ALLOWED=false`,
+  `CONSOLE_TRUST_PROXY_AUTH=true`).
 * `deploy/argocd`: `AppProject` (repository, destinations, cluster-scoped kinds, roles) and two `Application`s
   (mock: automated prune + self-heal from `master`; live: manual sync from a release tag).

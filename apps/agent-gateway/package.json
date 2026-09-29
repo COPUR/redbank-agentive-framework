@@ -1,6 +1,6 @@
 {
   "name": "@redbank/agent-gateway",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Cognitive agent gateway: DPoP-authenticated HTTP ingress, prompt firewall (streaming DLP) and the human-approval callback endpoint.",
   "private": true,
   "main": "dist/index.js",

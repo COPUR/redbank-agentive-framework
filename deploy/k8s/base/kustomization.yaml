@@ -7,6 +7,7 @@ resources:
   - gateway.yaml
   - orchestrator.yaml
   - agents.yaml
+  - console.yaml
   - agent3-rbac.yaml
   - domain-agents.yaml
   - mesh.yaml

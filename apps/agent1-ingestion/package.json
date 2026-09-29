@@ -1,6 +1,6 @@
 {
   "name": "@redbank/agent1-ingestion",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Agent 1: ingests Jira PRDs, infers the BIAN service domain and synchronises a Requirements Traceability Matrix with Jama.",
   "private": true,
   "main": "dist/index.js",

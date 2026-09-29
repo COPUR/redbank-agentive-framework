@@ -35,7 +35,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent1-ingestion:2.3.0
+          image: registry.redbank.local/redbank-agentive/agent1-ingestion:2.4.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -100,7 +100,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent2-topographer:2.3.0
+          image: registry.redbank.local/redbank-agentive/agent2-topographer:2.4.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -165,7 +165,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent3-scoper:2.3.0
+          image: registry.redbank.local/redbank-agentive/agent3-scoper:2.4.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -233,7 +233,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent4-governor:2.3.0
+          image: registry.redbank.local/redbank-agentive/agent4-governor:2.4.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -298,7 +298,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent5-dora:2.3.0
+          image: registry.redbank.local/redbank-agentive/agent5-dora:2.4.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }

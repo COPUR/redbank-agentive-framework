@@ -18,3 +18,9 @@ kind: Namespace
 metadata:
   name: agents
   labels: { istio-injection: enabled, redbank.ae/tier: agents }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: console
+  labels: { istio-injection: enabled, redbank.ae/tier: console }

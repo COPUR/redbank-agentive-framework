@@ -1,5 +1,6 @@
 # Zero-Trust mesh policy: STRICT mTLS everywhere and explicit caller allow-lists
-# derived from the call graph (ingress -> gateway -> orchestrator -> agents).
+# derived from the call graph (ingress -> gateway -> orchestrator -> agents;
+# ingress -> console -> orchestrator API and every service's /metrics).
 # Prometheus may scrape /metrics; nothing else crosses namespaces.
 ---
 apiVersion: security.istio.io/v1
@@ -43,7 +44,7 @@ spec:
         - operation: { paths: ["/v1/*", "/healthz"] }
     - from:
         - source:
-            principals: ["cluster.local/ns/monitoring/sa/prometheus"]
+            principals: ["cluster.local/ns/monitoring/sa/prometheus", "cluster.local/ns/console/sa/console-ui"]
       to:
         - operation: { methods: ["GET"], paths: ["/metrics", "/healthz"] }
 ---
@@ -62,9 +63,16 @@ spec:
             principals: ["cluster.local/ns/gateway/sa/agent-gateway"]
       to:
         - operation: { paths: ["/v1/*", "/healthz"] }
+    # The console reads workflows, delivers human decisions and recovers workflows; it never starts one.
     - from:
         - source:
-            principals: ["cluster.local/ns/monitoring/sa/prometheus"]
+            principals: ["cluster.local/ns/console/sa/console-ui"]
+      to:
+        - operation: { methods: ["GET"], paths: ["/v1/workflows", "/v1/workflows/*"] }
+        - operation: { methods: ["POST"], paths: ["/v1/approvals/*", "/v1/workflows/*/recover"] }
+    - from:
+        - source:
+            principals: ["cluster.local/ns/monitoring/sa/prometheus", "cluster.local/ns/console/sa/console-ui"]
       to:
         - operation: { methods: ["GET"], paths: ["/metrics", "/healthz"] }
 ---
@@ -83,6 +91,6 @@ spec:
         - operation: { methods: ["POST"], paths: ["/v1/activities/*"] }
     - from:
         - source:
-            principals: ["cluster.local/ns/orchestration/sa/temporal-orchestrator", "cluster.local/ns/monitoring/sa/prometheus"]
+            principals: ["cluster.local/ns/orchestration/sa/temporal-orchestrator", "cluster.local/ns/monitoring/sa/prometheus", "cluster.local/ns/console/sa/console-ui"]
       to:
         - operation: { methods: ["GET"], paths: ["/metrics", "/healthz"] }

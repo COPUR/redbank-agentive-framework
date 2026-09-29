@@ -1,6 +1,6 @@
 {
   "name": "@redbank/agent2-topographer",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Agent 2: extracts data topologies from CMDB exports (SLM tier), reasons about bounded-context splits (LLM tier) and generates database-per-service schemas.",
   "private": true,
   "main": "dist/index.js",

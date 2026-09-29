@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="referrer" content="no-referrer">
+    <title>RedBank Console</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23d03b3b'/%3E%3Cpath d='M9 23V9h7.5a4.5 4.5 0 0 1 1.6 8.7L22 23h-3.6l-3.4-4.6H12V23H9zm3-7.5h4.4a1.6 1.6 0 1 0 0-3.2H12v3.2z' fill='%23fff'/%3E%3C/svg%3E">
+    <script src="app.js" defer></script>
+</head>
+<body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">R</span>
+            <span class="brand-name">RedBank <span class="brand-sub">Console</span></span>
+        </div>
+        <nav class="tabs" aria-label="Views">
+            <a class="tab" href="#/approvals" data-view="approvals">Approvals <span class="badge" id="pending-badge" hidden>0</span></a>
+            <a class="tab" href="#/observation" data-view="observation">Observation</a>
+            <a class="tab" href="#/workflows" data-view="workflows">Workflows</a>
+        </nav>
+        <div class="topbar-right">
+            <span class="refresh" id="refresh-status" aria-live="polite">Connecting…</span>
+            <button class="btn ghost" id="refresh-now" type="button" title="Refresh now">Refresh</button>
+            <label class="theme"><span class="sr-only">Theme</span>
+                <select id="theme-select" aria-label="Theme">
+                    <option value="auto">Auto</option>
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                </select>
+            </label>
+            <span class="session" id="session-chip" title="Signed-in identity, as forwarded by the ingress">…</span>
+        </div>
+    </header>
+
+    <div class="banner" id="notice" role="status" hidden></div>
+
+    <main id="main">
+        <!-- ============================ Approvals (HITL) ============================ -->
+        <section class="view" id="view-approvals" hidden>
+            <div class="view-head">
+                <div>
+                    <h1>Approvals</h1>
+                    <p class="lede">Everything a workflow is waiting on a person for: CAB gates, design reviews of ungrounded vocabulary, and domain assignments. Decisions go to the orchestrator as you, with <code>console-sso</code> evidence.</p>
+                </div>
+            </div>
+            <form class="filters" id="approval-filters" aria-label="Filter approvals">
+                <label>Kind
+                    <select name="kind">
+                        <option value="">All kinds</option>
+                        <option value="cab-gate">CAB gate</option>
+                        <option value="grounding-review">Design review</option>
+                        <option value="domain-assignment">Domain assignment</option>
+                        <option value="approval">Other approval</option>
+                    </select>
+                </label>
+                <label>Risk
+                    <select name="risk">
+                        <option value="">Any risk</option>
+                        <option value="CRITICAL">Critical</option>
+                        <option value="HIGH">High</option>
+                        <option value="MEDIUM">Medium</option>
+                        <option value="LOW">Low</option>
+                    </select>
+                </label>
+                <label>Search
+                    <input name="q" type="search" placeholder="subject, workflow, request id" autocomplete="off">
+                </label>
+            </form>
+            <div class="split">
+                <aside class="queue" aria-label="Pending approvals">
+                    <div class="queue-head"><span id="queue-count">0 pending</span></div>
+                    <ol class="queue-list" id="queue-list"></ol>
+                </aside>
+                <article class="detail card" id="approval-detail" aria-live="polite">
+                    <p class="empty">Select an approval to review it.</p>
+                </article>
+            </div>
+            <section class="card">
+                <h2>Recent decisions</h2>
+                <div class="table-wrap" id="decisions-table"></div>
+            </section>
+        </section>
+
+        <!-- ============================ Observation ============================ -->
+        <section class="view" id="view-observation" hidden>
+            <div class="view-head">
+                <div>
+                    <h1>Observation</h1>
+                    <p class="lede">One scrape of every service's <code>/healthz</code> and <code>/metrics</code>, taken when this page refreshes. Counters are lifetime totals since each process started; Prometheus keeps the history.</p>
+                </div>
+            </div>
+            <form class="filters" id="observation-filters" aria-label="Observation controls">
+                <label>Refresh
+                    <select name="refresh">
+                        <option value="5000">Every 5 s</option>
+                        <option value="15000" selected>Every 15 s</option>
+                        <option value="60000">Every minute</option>
+                        <option value="0">Paused</option>
+                    </select>
+                </label>
+                <label class="check"><input type="checkbox" name="tables"> Show tables under charts</label>
+                <span class="filters-note" id="observation-taken"></span>
+            </form>
+            <div class="tiles" id="kpi-tiles"></div>
+            <div class="grid" id="charts"></div>
+            <section class="card">
+                <h2>Services</h2>
+                <div class="table-wrap" id="services-table"></div>
+            </section>
+        </section>
+
+        <!-- ============================ Workflows ============================ -->
+        <section class="view" id="view-workflows" hidden>
+            <div class="view-head">
+                <div>
+                    <h1>Workflows</h1>
+                    <p class="lede">Every workflow the orchestrator knows, with its step timeline, what it is waiting for, and why it stopped.</p>
+                </div>
+            </div>
+            <form class="filters" id="workflow-filters" aria-label="Filter workflows">
+                <label>Status
+                    <select name="status">
+                        <option value="">All</option>
+                        <option value="RUNNING">Running</option>
+                        <option value="SUSPENDED">Suspended</option>
+                        <option value="COMPLETED">Completed</option>
+                        <option value="HALTED">Halted</option>
+                        <option value="FAILED">Failed</option>
+                    </select>
+                </label>
+                <label>Workflow
+                    <select name="workflow"><option value="">All workflows</option></select>
+                </label>
+                <label>Search
+                    <input name="q" type="search" placeholder="workflow id" autocomplete="off">
+                </label>
+            </form>
+            <div class="tiles compact" id="workflow-tiles"></div>
+            <div class="split">
+                <section class="card table-card">
+                    <div class="table-wrap" id="workflows-table"></div>
+                </section>
+                <article class="detail card" id="workflow-detail" aria-live="polite">
+                    <p class="empty">Select a workflow to see its timeline.</p>
+                </article>
+            </div>
+        </section>
+    </main>
+
+    <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>

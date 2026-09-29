@@ -7,7 +7,7 @@ import { OrchestratorClient } from './orchestrator_client';
 import type { ApprovalSink, WorkflowReader } from './ports';
 import { createGatewayServer } from './server';
 
-const GATEWAY_VERSION = '2.3.0';
+const GATEWAY_VERSION = '2.4.0';
 
 /**
  * Agent gateway entry point.

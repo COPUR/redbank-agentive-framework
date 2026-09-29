@@ -12,6 +12,7 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: console } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-ingress } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
@@ -32,6 +33,7 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: console } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: gateway } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
@@ -52,6 +54,7 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: console } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: orchestration } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }

@@ -23,6 +23,8 @@
 | **Circuit breaker (inference)** | After `LLM_CIRCUIT_BREAKER_FAILURES` consecutive transport failures every inference call fails fast until `LLM_CIRCUIT_BREAKER_RESET_MS` has passed and a probe succeeds. |
 | **Cloud tier** | Optional escalation tier on an external OpenAI-compatible endpoint; exists only with `CLOUD_LLM_ALLOWED=true`, receives redacted text only, never images; every use is metered and logged. |
 | **CognitiveClient** | The class implementing the Deterministic Sandwich's inference step: cache → tier → prefill + JSON-schema prompt → Zod validation → grounding → self-healing retry → cascade. Formerly `vLLMClient`. |
+| **Console** | `apps/console-ui`: the human surface of the fleet — the HITL approval queue (derived from the orchestrator's suspended workflows, with the evidence of the steps before each gate), the observation dashboard (one scrape of every service's `/healthz` and `/metrics`) and the workflow explorer. A backend-for-frontend that holds the service token; the browser never does. It does not authenticate people: the identity-aware proxy at the ingress does (ADR 0014). |
+| **console-sso (evidence)** | The evidence type of a decision taken in the console: `verified: true` only when the console trusts the identity-aware proxy's user header (`CONSOLE_TRUST_PROXY_AUTH`); otherwise unverified, which a live orchestrator records as a denial. |
 | **Compute-aware routing** | Sending a task to the cheapest tier that can do it: `guard` (safety classifier), `slm` (8B instruct), `llm` (70B instruct), `vision` (multimodal), `cloud` (escalation only). |
 | **Context (request)** | Request-specific knowledge placed at the end of the system prompt, after the stable prefill — typically the vocabulary matched to this request. |
 | **Dead letter** | An event whose handler threw, republished to `redbank.deadletter` with the error instead of being lost. |
@@ -34,7 +36,7 @@
 | **DORA (agent name)** | Agent 5 is the "DORA auditor" in the DevOps Research & Assessment sense (delivery health, technical debt). It is unrelated to the EU Digital Operational Resilience Act, which is also abbreviated DORA. |
 | **DPoP** | Demonstrating Proof of Possession (RFC 9449): per-request JWT proving possession of the caller's key, bound to method and URL, replay-protected. |
 | **Exact-only cache** | `cache: 'exact'`: reuse a cached answer only for the identical prompt, never for a similar one; used for control decisions (verdicts, designs). |
-| **Evidence (approval)** | Metadata on every `ApprovalDecision`: `mock`, `policy`, `slack-signature` or `manual-callback`, with `verified` true only for cryptographically verified channels. |
+| **Evidence (approval)** | Metadata on every `ApprovalDecision`: `mock`, `policy`, `slack-signature`, `manual-callback` or `console-sso`, with `verified` true only for verified channels (a cryptographic signature, or the identity-aware proxy the console trusts). |
 | **FAPI 2.0** | Financial-grade API security profile (OpenID Foundation); requires sender-constrained tokens (DPoP or mTLS). Referenced by CBUAE's open-finance API standard. |
 | **FinOps ledger** | `CostLedger`: attributes an estimated USD cost per inference to an agent and tier; records savings on cache hits. |
 | **Git provider** | Port through which generated scaffolds leave as pull requests: simulated (recorded) or GitHub (Git Data + Pulls API). |

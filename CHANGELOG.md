@@ -2,6 +2,72 @@
 
 All notable changes to this repository. Versions follow the root `package.json`.
 
+## 2.4.0 — 2026-09-29
+
+2.3.0 made the fleet deployable. 2.4.0 gives it a face for the people it waits on: a console with the
+human-in-the-loop approval queue and an observation dashboard, delivered as a fifteenth service.
+
+### Added
+
+* **Console** (`apps/console-ui`, ADR 0014): a backend-for-frontend that holds the internal service token and
+  serves a dependency-free page (no bundler, no framework, no CDN) with three views.
+  * **Approvals** — the HITL queue, *derived* from the orchestrator's suspended workflows (never a second
+    store): CAB gates with the design summary and policy adjustments, the regulatory verdict, the build-vs-buy
+    matrix and the tech-debt index of the earlier steps; design reviews with every ungrounded term, where it
+    occurs, why, and the closest known term (a prefill writes the suggested replacements into the comment);
+    domain assignments with a domain picker per unmapped context, composed into the `<context>=<domain>`
+    comment `fleet.assignDomains` parses; filters by kind, risk and text; two-step approve/deny with a
+    comment; recent decisions with their evidence. Decisions reach `POST /v1/approvals/:id` as
+    `console:<user>` with the new **`console-sso` evidence** type.
+  * **Observation** — one on-demand scrape of every service's `/healthz` and `/metrics` (orchestrator,
+    `GATEWAY_URL`, every `AGENT_ENDPOINTS` entry) folded into tiles and charts: services up, pending
+    approvals, workflows in flight, inference calls, cost, cache and latency per tier (p50/p95 from the
+    duration histogram), escalations, cloud requests, circuit breaker, grounding outcomes and issues,
+    vocabulary lookups, workflow transitions, gateway intents/approvals/rate limiting/webhooks, kill switch,
+    pull requests, dead letters, HTTP errors, and a services table with each process's mode, version, model
+    provider and escalation tier. Single-colour bars drawn as inline SVG at the figure's real width, hover
+    tooltips, a table view under every chart, status colours only for states (always with an icon and a
+    label), light and dark modes both selected, refresh interval and pause.
+  * **Workflows** — status tiles that filter, the table, and per workflow the step timeline (outcome,
+    duration, retries, time spent suspended), history, step outputs, input and `recover` for RUNNING ones.
+  * `GET /api/session`, `GET /api/approvals`, `POST /api/approvals/:id/decision`, `GET /api/decisions`,
+    `GET /api/workflows[/:id]`, `POST /api/workflows/:id/recover`, `GET /api/observation`; state-changing
+    routes require the `x-requested-with: console` header; an orchestrator outage is `502
+    ORCHESTRATOR_UNAVAILABLE`, never an anonymous 500.
+* **Identity from the ingress**: `CONSOLE_USER_HEADER` (default `x-forwarded-user`, `x-forwarded-email` as the
+  display e-mail), `CONSOLE_TRUST_PROXY_AUTH` (verified `console-sso` evidence only behind the identity-aware
+  proxy; otherwise unverified, which a live orchestrator records as a denial), `CONSOLE_PORT` (8083),
+  `GATEWAY_URL`. The console warns at start-up when it serves in live mode without the trusted header.
+* **Structured suspension**: a workflow suspended on an approval carries `agentId`, `requestedAt` and
+  `metadata { kind: 'approval-gate' | 'grounding-review' | 'domain-assignment', subject, … }` in `awaiting`,
+  so the console classifies without parsing prose (the context prefix remains the fallback).
+* **Static files in the HTTP toolkit**: `createJsonServer({ static })` serves a directory for unmatched GET
+  requests (`resolveStaticFile()` refuses path escapes and unknown types; single-page fallback for
+  extension-less paths, never under `/api/`).
+* **Delivery**: `console` service in Compose (8083); Kustomize namespace `console` with the Deployment
+  (2 replicas, PodDisruptionBudget, zone spread), Service, STRICT mTLS, an `AuthorizationPolicy` that makes
+  the identity-aware ingress the console's only caller, mesh allow-lists that let the console read workflows,
+  deliver decisions, recover and scrape (nothing else), default-deny NetworkPolicies, a ConfigMap and Secret
+  template, an `ExternalSecret` (`redbank/agentive/console`) and `CONSOLE_TRUST_PROXY_AUTH=true` in the live
+  overlay, the ArgoCD project destination, the `PodMonitor` scraping the console; the Dockerfiles copy
+  `apps/<app>/public` into `dist/public` and health-check the console on `CONSOLE_PORT`; CI smoke-runs the
+  console (its demo takes a decision against a scripted orchestrator that checks the service token) and
+  builds its image; `npm run demo:console`, `npm run start:console`.
+* **Tests**: 314 (from 277): queue derivation for every kind, the `<context>=<domain>` comment contract,
+  decisions and evidence, identity regimes, same-origin protection, static serving (types, traversal, SPA
+  fallback, `/api/*` never), outage mapping, Prometheus parsing, quantile estimation, scraping with down
+  targets, folding by target name, step timelines.
+* Documentation: ADR 0014, README, HLD, LLD §13 (console) and §14, implementation status, configuration
+  reference and `.env.example`, glossary, codex revision 7.1.
+
+### Changed
+
+* `ApprovalEvidenceType` gains `console-sso`; `AwaitingApprovalSchema` gains the optional `agentId`,
+  `requestedAt` and `metadata`.
+* HTTP figures in the observation view are keyed by the observed target's name, not by the process's own
+  `service` label, so the services table and the charts agree.
+* Version 2.4.0 everywhere (packages, images, ArgoCD live tag `v2.4.0`).
+
 ## 2.3.0 — 2026-09-29
 
 2.2.0 made the fleet real between processes. 2.3.0 is the first *deployable* release: every gap that stood

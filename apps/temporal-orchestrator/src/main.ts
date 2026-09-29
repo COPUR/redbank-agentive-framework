@@ -10,7 +10,7 @@ import { DevelopEstate, demoEstateIntent } from './workflows/develop_estate';
 import { createLocalActivities } from './workflows/local_activities';
 import { createDemoActivities, demoIntent, ProvisionSovereignLedger } from './workflows/provision_sovereign_ledger';
 
-const ORCHESTRATOR_VERSION = '2.3.0';
+const ORCHESTRATOR_VERSION = '2.4.0';
 const WORKFLOWS = [ProvisionSovereignLedger, DevelopDomainMicroservice, DevelopEstate];
 
 /**

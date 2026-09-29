@@ -8,7 +8,7 @@ metadata:
   labels: { release: prometheus }
 spec:
   namespaceSelector:
-    matchNames: [gateway, orchestration, agents]
+    matchNames: [gateway, orchestration, agents, console]
   selector:
     matchLabels: { app.kubernetes.io/part-of: redbank-agentive-framework }
   podMetricsEndpoints:

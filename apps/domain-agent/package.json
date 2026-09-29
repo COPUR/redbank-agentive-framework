@@ -1,6 +1,6 @@
 {
   "name": "@redbank/domain-agent",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Domain developer agents: one worker per core-banking domain (accounts, cards, payments, lending, customer, ledger, open-finance) that designs and scaffolds microservices under the domain's regulatory policy.",
   "private": true,
   "main": "dist/index.js",

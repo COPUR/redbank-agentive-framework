@@ -32,6 +32,9 @@
       "path": "apps/domain-agent"
     },
     {
+      "path": "apps/console-ui"
+    },
+    {
       "path": "tools/e2e"
     }
   ]

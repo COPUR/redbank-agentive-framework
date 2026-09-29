@@ -3,7 +3,9 @@ title: Container Diagram (C4 L2) — inside the sovereign boundary
 ---
 flowchart TB
     engineer(["👤 Engineer / Product Owner"])
+    reviewer(["👤 CAB / design reviewer"])
     slack["Slack<br/>HITL approvals"]
+    iap["Identity-aware ingress<br/><i>OIDC proxy</i>"]
 
     subgraph eks["EKS application subnet"]
         direction TB
@@ -11,6 +13,7 @@ flowchart TB
         orchestrator["Orchestrator<br/><i>durable runtime (interim) → Temporal.io (target)</i><br/>stateful intent workflows · child workflows<br/>suspend on HITL, resume on signal"]
         agents["Governance agents<br/><i>Agents 1–5, activity workers</i><br/>Deterministic Sandwich: Zod in, Zod out<br/>business rules in code"]
         domains["Domain developer agents<br/><i>accounts · cards · payments · lending<br/>customer · ledger · open-finance</i><br/>design (model) → policy (code) → scaffold (code)"]
+        console["Console<br/><i>Node.js backend-for-frontend + static page</i><br/>HITL approval queue · observation · workflows<br/>holds the service token, never the browser"]
         pgvector[("PostgreSQL + pgvector<br/>semantic cache · regulatory corpus · memory freezes")]
         kafka[["Event backbone<br/><i>AWS MSK via Kafka REST proxy · in-memory bus (mock)</i><br/>CDC · audit · incidents · HITL decisions"]]
     end
@@ -37,14 +40,18 @@ flowchart TB
     orchestrator -- "approval request · webhook" --> slack
     slack -- "POST /v1/approvals/:id · signed" --> gateway
     gateway -- "POST /v1/approvals/:requestId" --> orchestrator
+    reviewer -- "browser · SSO" --> iap
+    iap -- "x-forwarded-user" --> console
+    console -- "GET /v1/workflows · POST /v1/approvals/:id · console-sso" --> orchestrator
+    console -. "GET /healthz · /metrics" .-> agents
 
     classDef person fill:#08427b,color:#fff,stroke:#052e56
     classDef container fill:#438dd5,color:#fff,stroke:#2e6295
     classDef store fill:#3b7bbf,color:#fff,stroke:#2e6295
     classDef model fill:#6b4c9a,color:#fff,stroke:#4a3470
     classDef ext fill:#8a8a8a,color:#fff,stroke:#6b6b6b
-    class engineer person
-    class gateway,orchestrator,agents,domains container
+    class engineer,reviewer person
+    class gateway,orchestrator,agents,domains,console container
     class pgvector,kafka store
     class guard,slm,llm,embed model
-    class slack ext
+    class slack,iap ext

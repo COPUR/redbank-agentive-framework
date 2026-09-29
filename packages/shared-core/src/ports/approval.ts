@@ -27,7 +27,12 @@ export interface ApprovalRequest {
     metadata?: Record<string, unknown>;
 }
 
-export type ApprovalEvidenceType = 'mock' | 'policy' | 'slack-signature' | 'manual-callback';
+/**
+ * How a decision reached the fleet. `verified` is true only for channels that authenticate the
+ * human cryptographically or through a trusted identity-aware proxy: Slack's request signature, a
+ * DPoP proof from an allow-listed key, or the console behind the ingress SSO (`console-sso`).
+ */
+export type ApprovalEvidenceType = 'mock' | 'policy' | 'slack-signature' | 'manual-callback' | 'console-sso';
 
 export interface ApprovalDecision {
     requestId: string;
@@ -64,7 +69,7 @@ export const ApprovalDecisionSchema = z.object({
     decidedAt: z.string(),
     comment: z.string().max(4_000).optional(),
     evidence: z.object({
-        type: z.enum(['mock', 'policy', 'slack-signature', 'manual-callback']),
+        type: z.enum(['mock', 'policy', 'slack-signature', 'manual-callback', 'console-sso']),
         verified: z.boolean()
     })
 });

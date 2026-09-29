@@ -1,6 +1,6 @@
 # High-Level Design (HLD)
 
-**System:** RedBank Agentive-Architecture-Framework · **Version:** 2.3.0 · **Classification:** RESTRICTED / INTERNAL
+**System:** RedBank Agentive-Architecture-Framework · **Version:** 2.4.0 · **Classification:** RESTRICTED / INTERNAL
 
 This document describes the *target* architecture and the design decisions behind it. Where the current code
 stops short of the target, the text says so and points to [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md),
@@ -55,7 +55,12 @@ and the seven **domain developer agents** (`accounts`, `cards`, `payments`, `len
 Sandwich and serves its work as named activities. **PostgreSQL + pgvector** holds the semantic cache, the
 regulatory corpus and the kill-switch memory freezes. The **event backbone** (AWS MSK) carries CDC, audit,
 incident and decision events; the code reaches it through the Kafka REST proxy, with an in-process bus
-carrying the same topic catalogue in mock mode. Inside the mesh every hop is Istio STRICT mTLS with
+carrying the same topic catalogue in mock mode. The **console** is the surface for the people the workflows
+wait on: the human-in-the-loop approval queue (derived from the orchestrator's suspended workflows, with the
+evidence of the steps before each gate), an observation dashboard over every service's `/metrics`, and a
+workflow explorer. It is a backend-for-frontend that holds the service token — the browser never does — and
+it does not authenticate people: the bank's identity-aware proxy at the ingress does, and the mesh policy
+makes that proxy the console's only caller (ADR 0014). Inside the mesh every hop is Istio STRICT mTLS with
 per-namespace caller allow-lists; internal calls additionally carry a shared service token (ADR 0008).
 
 **Air-gapped GPU subnet.** vLLM serves four models behind one OpenAI-compatible API: a safety classifier
@@ -158,7 +163,11 @@ silently, cached, or scaffolded.
 agent gateway as a Slack interaction whose HMAC signature and timestamp are verified before the decision is
 delivered. The decision carries evidence (`slack-signature`, verified) so downstream code can refuse to act on
 unverified approvals. In the orchestrator the wait is a *suspended workflow*: state is persisted and no memory
-is held; the approval is a signal that resumes it, possibly in a different process.
+is held; the approval is a signal that resumes it, possibly in a different process. The console offers the
+second channel: a reviewer sees every suspended workflow as a queue entry with what the earlier steps produced
+(the design and its policy adjustments, the regulatory verdict, the build-vs-buy matrix, the ungrounded
+vocabulary with the nearest known terms, the unmapped bounded contexts) and decides in place; the decision
+carries `console-sso` evidence, verified only when the console sits behind the identity-aware proxy.
 
 ### 4.6 Autonomous incident response (kill switch)
 
@@ -234,7 +243,9 @@ can see (ADR 0013).
   before the line is written; a FinOps summary per run (calls, USD attributed, cache hits, savings); audit,
   incident and decision events on the event backbone; Prometheus `/metrics` on every service (requests,
   inference cost and cache hits, activity durations, workflow transitions, gateway intents and approvals,
-  kill-switch outcomes). Traces are the next step.
+  kill-switch outcomes); the console's observation view folds one live scrape of every service into tiles and
+  charts (inference per tier, cost, cache, escalations, grounding, workflows, gateway, safety) for the people
+  who decide, while Prometheus keeps the history. Traces are the next step.
 * **Delivery.** One multi-stage image per app from the repository root (`node:22-slim`, non-root, serve mode);
   Compose runs the whole fleet locally; Kustomize base and overlays for the cluster (namespaces, mesh and
   network policy, RBAC, PodMonitor; the live overlay takes its secrets from AWS Secrets Manager through the

@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { extname, resolve, sep } from 'node:path';
 import type { ZodError, ZodTypeAny, z } from 'zod';
 import { errorMessage } from '../errors';
 import type { Logger } from '../logger';
@@ -107,6 +110,63 @@ export interface JsonServerOptions {
     name?: string;
     /** Prometheus registry served at `GET /metrics` (default: the process-wide registry; `null` disables). */
     metrics?: MetricsRegistry | null;
+    /**
+     * Static files served for GET requests no route matches (a console's HTML, CSS and JS): the
+     * directory, the file for `/` (default `index.html`) and whether unknown extension-less paths
+     * fall back to it (single-page apps) — never paths under `apiPrefixes` (default `/api/`), which
+     * stay 404 so a client never mistakes the page for a JSON answer. Paths never escape the
+     * directory; unknown extensions are refused.
+     */
+    static?: { dir: string; index?: string; spaFallback?: boolean; apiPrefixes?: string[] };
+}
+
+const STATIC_TYPES: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.ico': 'image/x-icon',
+    '.woff2': 'font/woff2',
+    '.txt': 'text/plain; charset=utf-8',
+    '.map': 'application/json; charset=utf-8'
+};
+
+/** Resolves a request path inside `dir`, or returns undefined when it would escape it or has no servable type. */
+export function resolveStaticFile(dir: string, pathname: string, index = 'index.html'): string | undefined {
+    const base = resolve(dir);
+    let decoded: string;
+    try {
+        decoded = decodeURIComponent(pathname);
+    } catch {
+        return undefined;
+    }
+    const relative = decoded === '/' || decoded === '' ? index : decoded.replace(/^\/+/, '');
+    if (relative.split('/').some((segment) => segment === '..' || segment.startsWith('.'))) return undefined;
+    const target = resolve(base, relative);
+    if (target !== base && !target.startsWith(base + sep)) return undefined;
+    if (!STATIC_TYPES[extname(target).toLowerCase()]) return undefined;
+    return target;
+}
+
+async function serveStatic(options: NonNullable<JsonServerOptions['static']>, pathname: string, res: ServerResponse): Promise<number | undefined> {
+    const index = options.index ?? 'index.html';
+    let target = resolveStaticFile(options.dir, pathname, index);
+    let info = target ? await stat(target).catch(() => undefined) : undefined;
+    const apiPath = (options.apiPrefixes ?? ['/api/']).some((prefix) => pathname.startsWith(prefix));
+    if ((!target || !info?.isFile()) && options.spaFallback && !extname(pathname) && !apiPath) {
+        target = resolveStaticFile(options.dir, '/', index);
+        info = target ? await stat(target).catch(() => undefined) : undefined;
+    }
+    if (!target || !info?.isFile()) return undefined;
+    const type = STATIC_TYPES[extname(target).toLowerCase()];
+    res.writeHead(200, { 'content-type': type, 'content-length': info.size, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+    await new Promise<void>((done, fail) => {
+        createReadStream(target!).on('error', fail).on('end', done).pipe(res);
+    });
+    return 200;
 }
 
 export function createJsonServer(options: JsonServerOptions): Server {
@@ -134,6 +194,14 @@ export function createJsonServer(options: JsonServerOptions): Server {
                 return;
             }
             const matched = options.router.match(req.method ?? 'GET', url.pathname);
+            if (!matched && options.static && (req.method === 'GET' || req.method === 'HEAD')) {
+                const served = await serveStatic(options.static, url.pathname, res);
+                if (served) {
+                    route = 'static';
+                    status = served;
+                    return;
+                }
+            }
             if (!matched) throw new HttpError(404, 'NOT_FOUND');
             if ('allowed' in matched) throw new HttpError(405, 'METHOD_NOT_ALLOWED', undefined, { allowed: matched.allowed });
             route = matched.route.path;

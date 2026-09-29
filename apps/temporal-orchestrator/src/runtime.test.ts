@@ -52,7 +52,18 @@ describe('DurableWorkflowRuntime', () => {
         assert.equal(suspended.status, 'SUSPENDED');
         assert.equal(suspended.version, 2);
         assert.equal(suspended.currentStep, 2);
-        assert.deepEqual(suspended.awaiting, { type: 'approval', requestId: 'req-cab-1', context: suspended.awaiting?.context, riskLevel: 'HIGH' });
+        const awaiting = suspended.awaiting?.type === 'approval' ? suspended.awaiting : undefined;
+        assert.deepEqual(awaiting, {
+            type: 'approval',
+            requestId: 'req-cab-1',
+            context: awaiting?.context,
+            riskLevel: 'HIGH',
+            agentId: 'temporal-orchestrator',
+            requestedAt: awaiting?.requestedAt,
+            // The structured metadata the console classifies the queue entry by (ADR 0014).
+            metadata: { kind: 'approval-gate', workflowId: 'wf-test-1', subject: demoIntent.initiative, initiative: demoIntent.initiative, matrix: { build: 2.75, buy: 1.7 } }
+        });
+        assert.match(awaiting?.requestedAt ?? '', /^\d{4}-\d{2}-\d{2}T/);
         assert.match(suspended.awaiting?.context ?? '', /CAB approval for a custom build of "Sovereign Ledger for Retail Deposits" \(matrix 2\.75 vs 1\.70, est\. \$2,400,000; current component TDI 15 HOLD\)/);
         assert.equal(requested.length, 1);
         assert.deepEqual(requested[0].metadata, { workflowId: 'wf-test-1', subject: demoIntent.initiative, initiative: demoIntent.initiative, matrix: { build: 2.75, buy: 1.7 } });

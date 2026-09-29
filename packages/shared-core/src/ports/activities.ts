@@ -17,7 +17,12 @@ export const AwaitingApprovalSchema = z.object({
     type: z.literal('approval'),
     requestId: z.string().min(1),
     context: z.string(),
-    riskLevel: RiskLevelSchema
+    riskLevel: RiskLevelSchema,
+    /** Who asked, and when (the workflow's own clock). */
+    agentId: z.string().optional(),
+    requestedAt: z.string().optional(),
+    /** Structured detail for whoever decides (kind, subject, unmapped contexts, ungrounded terms, …). */
+    metadata: z.record(z.unknown()).optional()
 });
 export type AwaitingApproval = z.infer<typeof AwaitingApprovalSchema>;
 

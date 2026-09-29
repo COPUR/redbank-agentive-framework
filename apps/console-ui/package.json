@@ -1,0 +1,23 @@
+{
+  "name": "@redbank/console-ui",
+  "version": "2.4.0",
+  "description": "Human console: the HITL approval queue (CAB gates, design reviews, domain assignments) and the observation dashboard over the fleet's metrics and workflows.",
+  "private": true,
+  "main": "dist/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "tsc -b && node --test \"dist/**/*.test.js\"",
+    "demo": "node dist/main.js",
+    "start": "AGENT_MODE=serve node dist/main.js",
+    "dev": "tsx src/main.ts",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  },
+  "dependencies": {
+    "@redbank/security-lib": "*",
+    "@redbank/shared-core": "*",
+    "zod": "^3.23.8"
+  }
+}

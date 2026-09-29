@@ -44,7 +44,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/temporal-orchestrator:2.3.0
+          image: registry.redbank.local/redbank-agentive/temporal-orchestrator:2.4.0
           ports: [{ name: http, containerPort: 8082 }]
           envFrom:
             - configMapRef: { name: redbank-config }

@@ -108,7 +108,7 @@ export function createLocalActivities(deps: LocalActivityDeps): Record<string, A
         };
         deps.logger.warn(`[Activity] HITL: dispatching approval request ${request.requestId} (${request.riskLevel}) for ${gate.subject} via '${deps.notifier.name}'...`);
         await deps.notifier.notify(request, { callbackHint: deps.callbackHint });
-        return suspended({ type: 'approval', requestId: request.requestId, context: request.context, riskLevel: request.riskLevel });
+        return suspended({ type: 'approval', requestId: request.requestId, context: request.context, riskLevel: request.riskLevel, agentId: request.agentId, requestedAt: request.requestedAt, metadata: { kind: 'approval-gate', ...request.metadata } });
     };
 
     return {
@@ -134,7 +134,7 @@ export function createLocalActivities(deps: LocalActivityDeps): Record<string, A
             };
             deps.logger.warn(`[Activity] HITL: design '${review.serviceName}' has ${terms.length} ungrounded term(s) (${terms.join(', ')}); asking a human via '${deps.notifier.name}' (request ${requestId})...`);
             await deps.notifier.notify(request, { callbackHint: deps.callbackHint });
-            return suspended({ type: 'approval', requestId, context: request.context, riskLevel: 'HIGH' });
+            return suspended({ type: 'approval', requestId, context: request.context, riskLevel: 'HIGH', agentId: request.agentId, requestedAt: request.requestedAt, metadata: request.metadata });
         },
 
         'hitl.requestCabApproval': async (ctx) => {
@@ -228,7 +228,7 @@ export function createLocalActivities(deps: LocalActivityDeps): Record<string, A
             };
             deps.logger.warn(`[Activity] Fleet: no domain for ${unmapped.join(', ')}; asking a human via '${deps.notifier.name}' (request ${requestId})...`);
             await deps.notifier.notify(request, { callbackHint: deps.callbackHint });
-            return suspended({ type: 'approval', requestId, context: request.context, riskLevel: 'HIGH' });
+            return suspended({ type: 'approval', requestId, context: request.context, riskLevel: 'HIGH', agentId: request.agentId, requestedAt: request.requestedAt, metadata: request.metadata });
         },
 
         'fleet.developServices': async (ctx) => {

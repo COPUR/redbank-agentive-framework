@@ -2,7 +2,7 @@
 
 Decisions that shape the framework, in the format *context → decision → consequences*. ADR 0001–0004 record
 decisions that were already embodied in the 2.0.0 documentation and are now backed by code; 0005–0007 were
-taken while building 2.1.0; 0008–0010 while building 2.2.0; 0011–0013 while building 2.3.0.
+taken while building 2.1.0; 0008–0010 while building 2.2.0; 0011–0013 while building 2.3.0; 0014 while building 2.4.0.
 
 | ADR | Title | Status |
 | :-- | :-- | :-- |
@@ -19,6 +19,7 @@ taken while building 2.1.0; 0008–0010 while building 2.2.0; 0011–0013 while 
 | [0011](0011-database-access-and-git-provider.md) | Database access through an optional driver; scaffolds delivered as pull requests | Accepted |
 | [0012](0012-inference-engines-prefix-caching-and-priorities.md) | Inference engine profiles, prefix-cache-friendly prompts and request priorities | Accepted |
 | [0013](0013-vocabulary-vector-index-and-local-first-cascade.md) | Vocabulary vector index, hybrid similarity search and a local-first inference cascade | Accepted |
+| [0014](0014-human-console-and-proxy-identity.md) | A human console that derives its queue and borrows its identity | Accepted |
 
 To add one: copy the structure of an existing record, number it sequentially, link it here, and reference it
 from the documents it affects. Where a decision can be checked mechanically, add a fitness function to

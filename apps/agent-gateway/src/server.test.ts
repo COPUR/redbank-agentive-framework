@@ -208,7 +208,7 @@ describe('agent-gateway OpenAPI document and rate limiting', () => {
             mode: 'mock',
             requireDpop: true,
             rateLimit: { perMinute: 1, burst: 2 },
-            version: '2.3.0-test'
+            version: '2.4.0-test'
         });
         base = `http://127.0.0.1:${await listen(server, 0, '127.0.0.1')}`;
     });
@@ -233,7 +233,7 @@ describe('agent-gateway OpenAPI document and rate limiting', () => {
         assert.equal(response.headers.get('cache-control'), 'public, max-age=300');
         const doc = (await response.json()) as { openapi: string; info: { version: string }; servers: Array<{ url: string }>; paths: Record<string, Record<string, unknown>>; components: { securitySchemes: Record<string, { name: string }> } };
         assert.equal(doc.openapi, '3.1.0');
-        assert.equal(doc.info.version, '2.3.0-test');
+        assert.equal(doc.info.version, '2.4.0-test');
         assert.deepEqual(doc.servers, [{ url: PUBLIC_URL }]);
         assert.deepEqual(Object.keys(doc.paths).sort(), ['/healthz', '/metrics', '/openapi.json', '/v1/approvals/{requestId}', '/v1/intents', '/v1/workflows/{id}']);
         assert.ok(doc.paths['/v1/intents'].post, 'intents are a POST');

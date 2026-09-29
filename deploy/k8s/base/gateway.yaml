@@ -46,7 +46,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent-gateway:2.3.0
+          image: registry.redbank.local/redbank-agentive/agent-gateway:2.4.0
           ports: [{ name: http, containerPort: 8080 }]
           envFrom:
             - configMapRef: { name: redbank-config }

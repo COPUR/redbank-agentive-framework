@@ -1,6 +1,6 @@
 {
   "name": "@redbank/agent3-scoper",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Agent 3: the regulatory enforcer. Scans low-level designs for CBUAE / PCI-DSS violations, produces Targeted Risk Analyses, halts the pipeline and triggers the kill switch for rogue agents.",
   "private": true,
   "main": "dist/index.js",

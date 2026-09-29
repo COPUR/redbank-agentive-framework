@@ -1,6 +1,6 @@
 # RedBank Agentive-Architecture-Framework
 
-## Architecture Master Codex — document revision 7.0 (software 2.3.0)
+## Architecture Master Codex — document revision 7.1 (software 2.4.0)
 
 **Classification:** RESTRICTED / INTERNAL ONLY
 **Purpose:** Master inventory of the monorepo: every workspace, its modules and what they are for. The Codex is
@@ -13,10 +13,10 @@ the index; [HLD.md](HLD.md) explains the *why*, [LLD.md](LLD.md) the *how*, and
 
 | File | Role |
 | :-- | :-- |
-| `package.json` | npm workspaces (`packages/*`, `apps/*`, `tools/*`), scripts (`build` = `tsc -b`, `test` incl. `tools/e2e`, `demo:agents`, `demo:domains`, `start:*`, `docs:diagrams`, `db:migrate`), Node ≥ 22, dev dependencies (`typescript ^6.0.2`, `@types/node ^22`, `tsx`); `pg` is an optional dependency of shared-core for live mode. |
+| `package.json` | npm workspaces (`packages/*`, `apps/*`, `tools/*`), scripts (`build` = `tsc -b`, `test` incl. `tools/e2e`, `demo:agents`, `demo:domains`, `demo:console`, `start:*`, `docs:diagrams`, `db:migrate`), Node ≥ 22, dev dependencies (`typescript ^6.0.2`, `@types/node ^22`, `tsx`); `pg` is an optional dependency of shared-core for live mode. |
 | `tsconfig.base.json` / `tsconfig.json` | Shared compiler options (ES2022, `Node16` modules, strict, composite, `types: ["node"]`) and the project-reference graph that orders the build. |
-| `Dockerfile`, `.dockerignore`, `docker-compose.yml` | Multi-stage monorepo image (`--build-arg APP=…`, serve mode) and local orchestration of the whole fleet (gateway, orchestrator, 5 governance + 7 domain workers; `infra` profile for pgvector). |
-| `.github/workflows/ci.yml` | Build, test, smoke-run every app in mock mode, build the gateway image. |
+| `Dockerfile`, `.dockerignore`, `docker-compose.yml` | Multi-stage monorepo image (`--build-arg APP=…`, serve mode) and local orchestration of the whole fleet (gateway, orchestrator, console, 5 governance + 7 domain workers; `infra` profile for pgvector). |
+| `.github/workflows/ci.yml` | Build, test, smoke-run every app in mock mode, build the gateway and console images. |
 | `.env.example`, `.nvmrc`, `.gitignore`, `CHANGELOG.md` | Configuration template, Node version, ignores, release notes. |
 
 ### 2. Shared libraries (`packages/`)
@@ -71,6 +71,7 @@ business-rule modules and tests.
 | `agent3-scoper` | Compliance | LLD → deterministic rules + corpus retrieval + `ComplianceVerdict` (LLM, exact-only cache, citations grounded) → `TraGenerator` (TRA catalogue, references) → pipeline halt, incident event, `KillSwitch` on CRITICAL (live adapters when configured); activity `agent3.scanDesign`. |
 | `agent4-governor` | Governance | Initiative → `BuildAssessment` (LLM) → `StrategicDecisionHelper` (ARB weights) → `assess()` for the orchestrator's durable CAB gate, `run()` with `HitlManager` in-process; activities `agent4.assess`, `agent4.govern`. |
 | `agent5-dora` | Technology | CMDB CDC event (activity or the `redbank.cmdb.cdc` topic in serve mode) → `TechRadarAssessment` (LLM) → `DebtCalculator` (TDI, Tech Radar) → `IssueTracker` epic (`JiraRestIssueTracker` in live mode, simulated otherwise); activity `agent5.assessTechDebt`. |
+| `console-ui` | People | The human console (ADR 0014): `approvals.ts` derives the HITL queue from the orchestrator's suspended workflows and shapes the evidence per kind (CAB gate, design review, domain assignment); `metrics.ts` scrapes every service's `/healthz` and `/metrics` and folds them into the observation figures; `orchestrator.ts` is the service-token client; `identity.ts` reads the ingress proxy's user header; `server.ts` is the backend-for-frontend (`/api/session`, `/api/approvals[/:id/decision]`, `/api/decisions`, `/api/workflows[/:id[/recover]]`, `/api/observation`) and serves `public/` (dependency-free `index.html`, `styles.css`, `app.js`: Approvals, Observation and Workflows views). Self-demo takes a decision against a scripted orchestrator. |
 | `storyboard-ui` | Communication | Static executive portal; `npm run start:portal`. Not a service. |
 
 ### 4. Data (`data/`)
@@ -97,8 +98,8 @@ sources and have been removed (ADR 0007).
 
 | Path | Role |
 | :-- | :-- |
-| `deploy/k8s/base` | Kustomize base: namespaces, ConfigMap/Secret templates, Deployments and Services for the gateway (PodDisruptionBudget, zone/node spread) and the twelve workers, the orchestrator as a one-replica StatefulSet with its own volume, Agent 3 kill-switch RBAC, Istio STRICT + caller allow-lists, default-deny NetworkPolicies, Prometheus `PodMonitor`. |
-| `deploy/k8s/overlays/{mock,live}` | Mode overlays: ConfigMap patches and replica counts; the live overlay deletes the template Secrets and adds `ExternalSecret`s (AWS Secrets Manager, `me-central-1`), the engine and embedding settings, the GitHub provider, the ingress-aware rate limit and `CLOUD_LLM_ALLOWED=false`. |
+| `deploy/k8s/base` | Kustomize base: namespaces (`gateway`, `orchestration`, `agents`, `console`), ConfigMap/Secret templates, Deployments and Services for the gateway and the console (PodDisruptionBudgets, zone/node spread; the console reachable only from the identity-aware ingress) and the twelve workers, the orchestrator as a one-replica StatefulSet with its own volume, Agent 3 kill-switch RBAC, Istio STRICT + caller allow-lists, default-deny NetworkPolicies, Prometheus `PodMonitor`. |
+| `deploy/k8s/overlays/{mock,live}` | Mode overlays: ConfigMap patches and replica counts; the live overlay deletes the template Secrets and adds `ExternalSecret`s (AWS Secrets Manager, `me-central-1`), the engine and embedding settings, the GitHub provider, the ingress-aware rate limit, `CLOUD_LLM_ALLOWED=false` and `CONSOLE_TRUST_PROXY_AUTH=true`. |
 | `deploy/argocd` | `AppProject` and the `mock` (automated) and `live` (manual, release tag) `Application`s. |
 | `tools/e2e` | End-to-end workspace: the whole fleet in one process over real sockets, plus the architecture fitness functions; run by `npm test`. |
 

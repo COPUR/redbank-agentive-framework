@@ -75,6 +75,19 @@ set `AGENT_MODE=serve`.
 | `GATEWAY_MAX_ATTACHMENTS` / `GATEWAY_MAX_ATTACHMENT_BYTES` | `4` / `1500000` | Multimodal inputs per intent and decoded bytes per attachment. Allowed types: `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `text/plain`, `text/markdown`, `application/json`. Text attachments and descriptions pass the prompt firewall; images go to vision-capable agents only. The body limit follows from these two values. |
 | `GATEWAY_KEEP_ALIVE` | — | Legacy alias of `AGENT_MODE=serve` for the gateway. |
 
+### Console
+
+The console (`apps/console-ui`) is a backend-for-frontend: it holds the internal service token and serves the
+HITL queue, the observation dashboard and the workflow explorer to browsers that never hold a credential.
+It does not authenticate people; an identity-aware proxy at the ingress does, and forwards the identity.
+
+| Variable | Default | Description |
+| :-- | :-- | :-- |
+| `CONSOLE_PORT` | `8083` | Listening port of `console-ui` in serve mode (`0` = ephemeral). |
+| `CONSOLE_USER_HEADER` | `x-forwarded-user` | Header the ingress' OIDC proxy sets with the signed-in user (`x-forwarded-email` is read as the display e-mail when present). |
+| `CONSOLE_TRUST_PROXY_AUTH` | `false` | When `true`, the header is the identity and decisions carry **verified** `console-sso` evidence. Only set it behind a proxy that overwrites the header and is the sole caller of the console (the mesh policy in `deploy/k8s` enforces this). When `false`, the header (or `dev.user`) is a label and decisions are *unverified*: a live orchestrator records them as denials, which is the safe failure; mock mode accepts them for rehearsal. |
+| `GATEWAY_URL` | — | Base URL of the gateway, scraped for the observation view (`/healthz`, `/metrics`). The console also scrapes `ORCHESTRATOR_URL` (required to serve) and every `AGENT_ENDPOINTS` entry. |
+
 ### Orchestrator and generated code
 
 | Variable | Default | Description |
@@ -95,7 +108,7 @@ set `AGENT_MODE=serve`.
 | `AGENT_MODE` | `demo` | `demo` or `serve` (see above). |
 | `AGENT_PORT` | `8081` | Port of an agent's activity server. |
 | `ORCHESTRATOR_PORT` | `8082` | Port of the orchestrator API. |
-| `ORCHESTRATOR_URL` | — | Base URL of the orchestrator API, used by the gateway. **Required in live mode**: a gateway must not accept intents it cannot execute. |
+| `ORCHESTRATOR_URL` | — | Base URL of the orchestrator API, used by the gateway and the console. **Required in live mode**: a gateway must not accept intents it cannot execute, and the console's queue is the orchestrator's. |
 | `AGENT_ENDPOINTS` | — | Comma-separated `<namespace>=<baseUrl>` pairs mapping activity namespaces to workers, e.g. `agent4=http://agent4-governor:8081,cards=http://domain-cards:8081`. Namespaces without an endpoint show in the orchestrator's `/healthz` as `missingActivities`. |
 | `INTERNAL_SERVICE_TOKEN` | dev token (mock only) | Shared bearer token for every internal call (`Authorization: Bearer …` + `X-RedBank-Service`). At least 16 characters. **Required in live mode.** Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. |
 | `ACTIVITY_TIMEOUT_MS` | `120000` | Timeout of one remote activity call (an activity may run several inference calls). |

@@ -29,6 +29,13 @@ patches:
       metadata:
         name: redbank-secrets
         namespace: agents
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: redbank-secrets
+        namespace: console
   - target: { kind: ConfigMap, name: redbank-config }
     patch: |-
       - op: replace
@@ -80,3 +87,10 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 3
+  # The console is behind the identity-aware proxy at the ingress in live: its user header is trusted, so
+  # decisions carry verified console-sso evidence (the orchestrator turns unverified decisions into denials).
+  - target: { kind: ConfigMap, name: redbank-config, namespace: console }
+    patch: |-
+      - op: replace
+        path: /data/CONSOLE_TRUST_PROXY_AUTH
+        value: "true"

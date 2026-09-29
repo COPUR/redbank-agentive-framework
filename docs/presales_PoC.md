@@ -118,11 +118,14 @@ contract tests pass (`npm install && npm test` inside the directory).
 
 ### Demo 8: The fleet as services
 
-**Command:** `docker compose up` (fourteen containers, mock mode)
+**Command:** `docker compose up` (fifteen containers, mock mode), then `http://localhost:8083`
 **What to highlight:** the same scenarios driven through the gateway over real HTTP: an intent becomes a
 workflow on the orchestrator, agents execute activities on their own workers, the CAB approval arrives as a
-Slack-signed callback, and `/metrics` on every service shows request counts, inference costs, cache hits,
-activity durations and workflow transitions. `tools/e2e` runs this fleet in one process as a test.
+Slack-signed callback — or is taken in the **console**, where the reviewer sees the design, the regulatory
+verdict and the build-vs-buy matrix behind the gate — and the console's observation view folds `/metrics`
+from every service into request counts, inference costs and latency per tier, cache hits, escalations,
+grounding rejections, activity durations and workflow transitions. `tools/e2e` runs this fleet in one process
+as a test.
 
 ---
 

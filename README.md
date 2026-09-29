@@ -8,11 +8,11 @@ one cognitive core in which a model only ever produces **Zod-validated JSON** an
 executes every side effect (the *Deterministic Sandwich*). The design targets CBUAE data-residency
 obligations and PCI-DSS v4.
 
-> **Status: first deployable release, version 2.3.0.** Everything in this repository builds, runs
-> and is covered by tests in two modes. In **mock mode** (the default) every external boundary —
-> inference, embeddings, approvals, events, containment, source control — is served by an in-process
-> adapter, so the whole fleet runs offline with no GPU, as one process (`npm test`) or as fourteen
-> services (`docker compose up`). In **live mode** the cognitive core talks to an OpenAI-compatible
+> **Status: deployable, version 2.4.0** (2.3.0 was the first deployable release; 2.4.0 adds the human
+> console). Everything in this repository builds, runs and is covered by tests in two modes. In **mock
+> mode** (the default) every external boundary — inference, embeddings, approvals, events, containment,
+> source control — is served by an in-process adapter, so the whole fleet runs offline with no GPU, as
+> one process (`npm test`) or as fifteen services (`docker compose up`). In **live mode** the cognitive core talks to an OpenAI-compatible
 > inference endpoint (vLLM or SGLang), PostgreSQL + pgvector, Slack, Jama, Jira (REST and webhooks),
 > GitHub, the Kafka REST proxy and the Kubernetes/Istio APIs, and is delivered through ArgoCD with
 > secrets from AWS Secrets Manager; the durable runtime is an interim implementation of the Temporal.io
@@ -38,6 +38,7 @@ obligations and PCI-DSS v4.
 | `apps/domain-agent` | Domain developer agents: `accounts`, `cards`, `payments`, `lending`, `customer`, `ledger`, `open-finance`. Learning and analysis skills grow the domain's ubiquitous language and map the bounded context; the vocabulary index hands the model the terms the request is about; the model proposes a service design grounded in the request and the language (near misses corrected with the canonical term, unknowns reviewed by a human); the domain policy repairs it (PAN tokenised, SAD never stored, exposure and residency enforced); a deterministic generator emits a reviewable microservice scaffold (OpenAPI, AsyncAPI, SQL migration, TypeScript skeleton, tests, Dockerfile, CI, Kustomize with Istio STRICT) that is opened as a pull request. |
 | `packages/shared-core` | The cognitive core: ports, adapters, `CognitiveClient` (cache → routing → prefill + JSON-schema prompt → Zod validation → grounding → self-healing retry → local-first cascade), `SemanticCache`, `CostLedger`, `HitlManager`, the knowledge layer (ubiquitous language, skills, vocabulary vector index, regulatory corpus), the activity contract and HTTP toolkit (rate limiter, Git provider), the domain catalogue, Prometheus metrics, configuration and the composition root. |
 | `packages/security-lib` | Zero-Trust guards: PII sanitiser (Luhn / mod-97 validated), prompt guard, DPoP verification, kill switch over Istio/Kubernetes/Kafka/vector-store ports. |
+| `apps/console-ui` | The human console: the **HITL approval queue** (CAB gates, design reviews of ungrounded vocabulary, domain assignments — with the design, scan and build-vs-buy evidence behind each), the **observation dashboard** (one scrape of every service's `/healthz` and `/metrics`: inference tiers, cost, cache, escalations, grounding, workflows, gateway, safety) and a **workflow explorer** (step timelines, history, outputs, recovery). A backend-for-frontend that holds the service token; the browser never does. Identity comes from the ingress' identity-aware proxy (`console-sso` evidence). |
 | `apps/storyboard-ui` | Static executive portal (storyboard) for ARB/CAB and presales audiences. |
 
 ![System context](docs/c4_context.svg)
@@ -72,7 +73,7 @@ git clone https://github.com/COPUR/redbank-agentive-framework.git
 cd redbank-agentive-framework
 npm install            # workspace dependencies (commit the generated package-lock.json)
 npm run build          # tsc -b: dependency-ordered build of every package and app
-npm test               # builds, then runs the whole node:test suite (277 tests, incl. the end-to-end fleet)
+npm test               # builds, then runs the whole node:test suite (314 tests, incl. the end-to-end fleet)
 ```
 
 Run the demos (each app runs its mock scenario end to end and prints a FinOps summary):
@@ -81,14 +82,16 @@ Run the demos (each app runs its mock scenario end to end and prints a FinOps su
 npm run demo:agents                     # agents 1–5 and the seven domain agents (scaffolds land in .generated/)
 node apps/agent-gateway/dist/main.js    # starts the gateway, replays a benign intent, a diagram attachment, injections and a forged proof
 node apps/temporal-orchestrator/dist/main.js   # suspends a workflow on approval, resumes it from a *new* runtime, then fans an estate out to domain workflows
+npm run demo:console                    # the console takes a domain-assignment decision through its own API against a scripted orchestrator
 npm run start:portal                    # executive storyboard on http://localhost:3000
 ```
 
 Run the fleet as services (serve mode) and drive it through the gateway:
 
 ```bash
-docker compose up                       # gateway :8080, orchestrator, 5 governance agents, 7 domain agents (mock mode)
+docker compose up                       # gateway :8080, orchestrator, console :8083, 5 governance agents, 7 domain agents (mock mode)
 curl -s localhost:8080/healthz
+open http://localhost:8083              # console: approve the CAB gates the demo workflows suspend on, watch the fleet's metrics
 # submit an intent with a DPoP proof — docs/LLD.md §10 lists the routes and tools/e2e/src/fleet.test.ts is a complete client;
 # the workflow id comes back immediately and GET /v1/workflows/<id> follows it to SUSPENDED (CAB) and COMPLETED
 ```
@@ -115,6 +118,7 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for every variable.
 │   ├── temporal-orchestrator/ durable workflow runtime + API + the three intent workflows
 │   ├── agent1-ingestion/ … agent5-dora/   agent = schemas.ts + agent.ts + activities.ts + fixtures.ts + main.ts + tests
 │   ├── domain-agent/        domain developer agents: policy.ts, generator.ts, one worker per REDBANK_DOMAIN
+│   ├── console-ui/          human console: approvals.ts (HITL queue), metrics.ts (observation), server.ts (BFF), public/ (the page)
 │   └── storyboard-ui/       static portal (not a service)
 ├── packages/
 │   ├── shared-core/         ports/, adapters/, cognitive/, http/, schema/, metrics.ts, config.ts, runtime.ts, bootstrap.ts
@@ -126,7 +130,7 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for every variable.
 ├── docs/                    HLD, LLD, ADRs, status, configuration, glossary, decks; diagrams/ (Mermaid sources)
 ├── Dockerfile               multi-stage monorepo image, parameterised with --build-arg APP=<app>
 ├── docker-compose.yml       the whole fleet in serve mode (mock mode by default)
-└── .github/workflows/ci.yml build, test, smoke-run every app, build one image
+└── .github/workflows/ci.yml build, test, smoke-run every app, build two images
 ```
 
 Every workspace follows the same conventions: TypeScript project references (`tsc -b` at the root builds in
@@ -172,7 +176,7 @@ Diagrams are code: the Mermaid sources in `docs/diagrams/` are the single source
   small interfaces; the tests for the existing adapters show the expected behaviour.
 * **Never put PII in fixtures without expecting it to be masked.** The tests assert that no card number, IBAN or
   e-mail from a fixture reaches a prompt.
-* **Versioning.** The software version is the root `package.json` version (2.3.0); the Architecture Codex carries
+* **Versioning.** The software version is the root `package.json` version (2.4.0); the Architecture Codex carries
   its own document revision.
 
 ---

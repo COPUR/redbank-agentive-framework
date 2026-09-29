@@ -70,6 +70,16 @@ export interface RuntimeConfig {
         /** Multimodal inputs accepted with an intent (count per intent, decoded bytes per attachment). */
         attachments: { maxCount: number; maxBytes: number };
     };
+    /** The human console (HITL queue and observation): a small backend in front of the orchestrator and the fleet's metrics. */
+    console: {
+        port: number;
+        /** Header carrying the SSO identity set by the ingress (default `x-forwarded-user`). */
+        userHeader: string;
+        /** Trust that header (only behind an identity-aware proxy); decisions are `verified` only then. */
+        trustProxyAuth: boolean;
+        /** Base URL of the gateway, for its metrics and health (optional). */
+        gatewayUrl?: string;
+    };
     orchestrator: {
         stateDir: string;
         /** Port of the orchestrator's HTTP API (serve mode). */
@@ -177,6 +187,10 @@ const EnvSchema = z.object({
     GATEWAY_MAX_ATTACHMENTS: envNumber(z.number().int().min(0).max(32).default(4)),
     GATEWAY_MAX_ATTACHMENT_BYTES: envNumber(z.number().int().min(1_024).max(50_000_000).default(1_500_000)),
 
+    CONSOLE_PORT: envNumber(z.number().int().min(0).max(65_535).default(8_083)),
+    CONSOLE_USER_HEADER: envString(z.string().min(1).regex(/^[A-Za-z0-9-]+$/).default('x-forwarded-user')),
+    CONSOLE_TRUST_PROXY_AUTH: envBoolean(z.boolean().default(false)),
+    GATEWAY_URL: envString(z.string().url().optional()),
     WORKFLOW_STATE_DIR: envString(z.string().min(1).default('.state/workflows')),
     ORCHESTRATOR_PORT: envNumber(z.number().int().min(0).max(65_535).default(8_082)),
     ORCHESTRATOR_URL: envString(z.string().url().optional()),
@@ -277,6 +291,12 @@ export function loadConfig(env: NodeJS.ProcessEnv | EnvInput = process.env, opti
                 .filter((value) => value.length > 0),
             rateLimit: { perMinute: e.GATEWAY_RATE_LIMIT_PER_MINUTE, burst: e.GATEWAY_RATE_LIMIT_BURST ?? e.GATEWAY_RATE_LIMIT_PER_MINUTE, trustProxy: e.GATEWAY_TRUST_PROXY },
             attachments: { maxCount: e.GATEWAY_MAX_ATTACHMENTS, maxBytes: e.GATEWAY_MAX_ATTACHMENT_BYTES }
+        },
+        console: {
+            port: e.CONSOLE_PORT,
+            userHeader: e.CONSOLE_USER_HEADER.toLowerCase(),
+            trustProxyAuth: e.CONSOLE_TRUST_PROXY_AUTH,
+            gatewayUrl: e.GATEWAY_URL?.replace(/\/+$/, '')
         },
         orchestrator: {
             stateDir: e.WORKFLOW_STATE_DIR,

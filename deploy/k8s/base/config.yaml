@@ -65,3 +65,29 @@ data:
   GENERATED_DIR: /state/generated
   ACTIVITY_TIMEOUT_MS: "120000"
   AGENT_ENDPOINTS: "agent1=http://agent1-ingestion.agents.svc.cluster.local:8081,agent2=http://agent2-topographer.agents.svc.cluster.local:8081,agent3=http://agent3-scoper.agents.svc.cluster.local:8081,agent4=http://agent4-governor.agents.svc.cluster.local:8081,agent5=http://agent5-dora.agents.svc.cluster.local:8081,accounts=http://domain-accounts.agents.svc.cluster.local:8081,cards=http://domain-cards.agents.svc.cluster.local:8081,payments=http://domain-payments.agents.svc.cluster.local:8081,lending=http://domain-lending.agents.svc.cluster.local:8081,customer=http://domain-customer.agents.svc.cluster.local:8081,ledger=http://domain-ledger.agents.svc.cluster.local:8081,open-finance=http://domain-open-finance.agents.svc.cluster.local:8081"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redbank-config
+  namespace: console
+data:
+  REDBANK_MODE: mock
+  LOG_FORMAT: json
+  LOG_LEVEL: info
+  VLLM_BASE_URL: http://vllm.inference.svc.cluster.local:8000/v1
+  VLLM_STRUCTURED_OUTPUT: json_object
+  GATEWAY_PORT: "8080"
+  GATEWAY_PUBLIC_URL: https://gateway.redbank.local
+  ORCHESTRATOR_PORT: "8082"
+  ORCHESTRATOR_URL: http://temporal-orchestrator.orchestration.svc.cluster.local:8082
+  AGENT_PORT: "8081"
+  WORKFLOW_STATE_DIR: /state/workflows
+  GENERATED_DIR: /state/generated
+  ACTIVITY_TIMEOUT_MS: "120000"
+  AGENT_ENDPOINTS: "agent1=http://agent1-ingestion.agents.svc.cluster.local:8081,agent2=http://agent2-topographer.agents.svc.cluster.local:8081,agent3=http://agent3-scoper.agents.svc.cluster.local:8081,agent4=http://agent4-governor.agents.svc.cluster.local:8081,agent5=http://agent5-dora.agents.svc.cluster.local:8081,accounts=http://domain-accounts.agents.svc.cluster.local:8081,cards=http://domain-cards.agents.svc.cluster.local:8081,payments=http://domain-payments.agents.svc.cluster.local:8081,lending=http://domain-lending.agents.svc.cluster.local:8081,customer=http://domain-customer.agents.svc.cluster.local:8081,ledger=http://domain-ledger.agents.svc.cluster.local:8081,open-finance=http://domain-open-finance.agents.svc.cluster.local:8081"
+  CONSOLE_PORT: "8083"
+  # The identity header the ingress' OIDC proxy sets; trusted only in the live overlay.
+  CONSOLE_USER_HEADER: x-forwarded-user
+  CONSOLE_TRUST_PROXY_AUTH: "false"
+  GATEWAY_URL: http://agent-gateway.gateway.svc.cluster.local:8080

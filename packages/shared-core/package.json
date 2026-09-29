@@ -1,6 +1,6 @@
 {
   "name": "@redbank/shared-core",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Cognitive core of the RedBank Agentive Framework: ports, adapters, Zod-validated inference client, semantic cache, FinOps ledger and human-in-the-loop manager.",
   "private": true,
   "main": "dist/index.js",

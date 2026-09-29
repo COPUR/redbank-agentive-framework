@@ -38,7 +38,7 @@ jobs:
           HITL_AUTO_APPROVE_DELAY_MS: "0"
           LOG_LEVEL: warn
         run: |
-          for app in agent1-ingestion agent2-topographer agent3-scoper agent4-governor agent5-dora domain-agent temporal-orchestrator; do
+          for app in agent1-ingestion agent2-topographer agent3-scoper agent4-governor agent5-dora domain-agent temporal-orchestrator console-ui; do
             echo "::group::$app"; node apps/$app/dist/main.js; echo "::endgroup::"
           done
           GATEWAY_PORT=0 node apps/agent-gateway/dist/main.js
@@ -59,3 +59,11 @@ jobs:
           build-args: APP=agent-gateway
           push: false
           tags: redbank/agent-gateway:ci
+      - name: Build the console image (validates the static page copy into dist/public)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          build-args: APP=console-ui
+          push: false
+          tags: redbank/console-ui:ci
