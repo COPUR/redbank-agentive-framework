@@ -1,0 +1,173 @@
+# Local orchestration of the framework (serve mode: every container is a long-running service).
+#
+#   docker compose up                               # gateway + orchestrator + 5 governance agents + 7 domain agents (mock mode)
+#   docker compose --profile infra up postgres      # PostgreSQL + pgvector with the migrations applied
+#
+#   curl -s localhost:8080/healthz                  # gateway
+#   docker compose exec orchestrator node -e "fetch('http://127.0.0.1:8082/healthz').then(r=>r.json()).then(j=>console.log(JSON.stringify(j,null,2)))"
+#
+# Everything runs in mock mode by default so it works with no GPU and no
+# external systems; switch REDBANK_MODE to live, set a real INTERNAL_SERVICE_TOKEN
+# and point VLLM_BASE_URL at the inference subnet to exercise the real adapters.
+name: redbank-agentive-framework
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: Dockerfile
+  environment: &app-env
+    REDBANK_MODE: ${REDBANK_MODE:-mock}
+    AGENT_MODE: serve
+    LOG_FORMAT: text
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    VLLM_BASE_URL: ${VLLM_BASE_URL:-http://vllm.redbank.local:8000/v1}
+    HITL_AUTO_APPROVE_DELAY_MS: "1000"
+    # Shared secret for service-to-service calls. The development default is only honoured in mock mode.
+    INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-redbank-dev-internal-token}
+  networks: [redbank]
+
+x-agent: &agent
+  <<: *app
+  environment: &agent-env
+    <<: *app-env
+    AGENT_PORT: "8081"
+
+services:
+  gateway:
+    <<: *app
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args: { APP: agent-gateway }
+    environment:
+      <<: *app-env
+      GATEWAY_PORT: "8080"
+      GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:-http://localhost:8080}
+      GATEWAY_ALLOWED_JKTS: ${GATEWAY_ALLOWED_JKTS:-}
+      ORCHESTRATOR_URL: http://orchestrator:8082
+      SLACK_SIGNING_SECRET: ${SLACK_SIGNING_SECRET:-}
+    ports: ["8080:8080"]
+    depends_on: [orchestrator]
+
+  orchestrator:
+    <<: *app
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args: { APP: temporal-orchestrator }
+    environment:
+      <<: *app-env
+      ORCHESTRATOR_PORT: "8082"
+      WORKFLOW_STATE_DIR: /state/workflows
+      # Where approval decisions are delivered (shown in notifications).
+      GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:-http://localhost:8080}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      # Generated microservice scaffolds land here (one directory per service).
+      GENERATED_DIR: /state/generated
+      AGENT_ENDPOINTS: >-
+        agent1=http://agent1-ingestion:8081,
+        agent2=http://agent2-topographer:8081,
+        agent3=http://agent3-scoper:8081,
+        agent4=http://agent4-governor:8081,
+        agent5=http://agent5-dora:8081,
+        accounts=http://domain-accounts:8081,
+        cards=http://domain-cards:8081,
+        payments=http://domain-payments:8081,
+        lending=http://domain-lending:8081,
+        customer=http://domain-customer:8081,
+        ledger=http://domain-ledger:8081,
+        open-finance=http://domain-open-finance:8081
+    volumes: [workflow-state:/state]
+    depends_on:
+      - agent1-ingestion
+      - agent2-topographer
+      - agent3-scoper
+      - agent4-governor
+      - agent5-dora
+      - domain-accounts
+      - domain-cards
+      - domain-payments
+      - domain-lending
+      - domain-customer
+      - domain-ledger
+      - domain-open-finance
+
+  agent1-ingestion:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: agent1-ingestion } }
+  agent2-topographer:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: agent2-topographer } }
+  agent3-scoper:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: agent3-scoper } }
+  agent4-governor:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: agent4-governor } }
+  agent5-dora:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: agent5-dora } }
+
+  # Domain developer agents: one worker per business domain, same image, REDBANK_DOMAIN selects the domain.
+  domain-accounts:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: domain-agent } }
+    environment:
+      <<: *agent-env
+      REDBANK_DOMAIN: accounts
+  domain-cards:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: domain-agent } }
+    environment:
+      <<: *agent-env
+      REDBANK_DOMAIN: cards
+  domain-payments:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: domain-agent } }
+    environment:
+      <<: *agent-env
+      REDBANK_DOMAIN: payments
+  domain-lending:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: domain-agent } }
+    environment:
+      <<: *agent-env
+      REDBANK_DOMAIN: lending
+  domain-customer:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: domain-agent } }
+    environment:
+      <<: *agent-env
+      REDBANK_DOMAIN: customer
+  domain-ledger:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: domain-agent } }
+    environment:
+      <<: *agent-env
+      REDBANK_DOMAIN: ledger
+  domain-open-finance:
+    <<: *agent
+    build: { context: ., dockerfile: Dockerfile, args: { APP: domain-agent } }
+    environment:
+      <<: *agent-env
+      REDBANK_DOMAIN: open-finance
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    profiles: [infra]
+    environment:
+      POSTGRES_USER: redbank
+      POSTGRES_PASSWORD: redbank
+      POSTGRES_DB: redbank
+    ports: ["5432:5432"]
+    volumes:
+      - ./data/migrations:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql/data
+    networks: [redbank]
+
+networks:
+  redbank: {}
+
+volumes:
+  workflow-state: {}
+  postgres-data: {}

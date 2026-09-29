@@ -1,0 +1,14 @@
+# Mock mode on a cluster: no GPU, no external systems, development service token.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target: { kind: ConfigMap, name: redbank-config }
+    patch: |-
+      - op: replace
+        path: /data/REDBANK_MODE
+        value: mock
+      - op: replace
+        path: /data/LOG_LEVEL
+        value: debug

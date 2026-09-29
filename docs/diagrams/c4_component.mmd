@@ -1,0 +1,38 @@
+---
+title: Component Diagram (C4 L3) — inside an agent pod (the Deterministic Sandwich)
+---
+flowchart LR
+    subgraph pod["Agent Node.js pod"]
+        direction LR
+        subgraph top["Top bread — deterministic pre-processing"]
+            input["Input contract<br/><i>Zod schema</i><br/>rejects malformed input<br/>before any inference"]
+            sanitizer["Sanitizer<br/><i>@redbank/security-lib</i><br/>PAN (Luhn) · IBAN (mod-97)<br/>Emirates ID · e-mail"]
+        end
+        subgraph meat["The meat — CognitiveClient (@redbank/shared-core)"]
+            cache["SemanticCache<br/>SHA-256 exact match,<br/>then cosine similarity<br/>per namespace"]
+            provider["LlmProvider (port)<br/>scripted (mock) ·<br/>OpenAI-compatible (vLLM)"]
+            validate["JSON parse + Zod validate<br/>on failure: append error,<br/>retry (max N)"]
+            ledger["CostLedger<br/>USD per call and agent<br/>savings on cache hits"]
+        end
+        subgraph bottom["Bottom bread — deterministic post-processing"]
+            rules["Business rules in code<br/>TRA · decision matrix<br/>TDI · DDL"]
+            hitl["HitlManager<br/>policy → ApprovalGateway<br/>(mock · registry · Slack)"]
+            bus["EventBus (port)<br/>audit · incidents · decisions"]
+        end
+    end
+
+    input --> sanitizer --> cache
+    cache -- "miss" --> provider --> validate
+    validate -- "rejected (attempt < N)" --> provider
+    validate -- "valid object" --> rules
+    validate -. "usage" .-> ledger
+    cache -- "hit (validated again)" --> rules
+    rules -- "HIGH / CRITICAL" --> hitl
+    rules --> bus
+
+    classDef pre fill:#7aa6d6,color:#0b2545,stroke:#2e6295
+    classDef core fill:#438dd5,color:#fff,stroke:#2e6295
+    classDef post fill:#3b7bbf,color:#fff,stroke:#2e6295
+    class input,sanitizer pre
+    class cache,provider,validate,ledger core
+    class rules,hitl,bus post

@@ -1,0 +1,17 @@
+# Prometheus Operator scrape configuration for every service's /metrics.
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: redbank-agentive-framework
+  namespace: monitoring
+  labels: { release: prometheus }
+spec:
+  namespaceSelector:
+    matchNames: [gateway, orchestration, agents]
+  selector:
+    matchLabels: { app.kubernetes.io/part-of: redbank-agentive-framework }
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 30s

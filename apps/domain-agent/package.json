@@ -1,0 +1,23 @@
+{
+  "name": "@redbank/domain-agent",
+  "version": "2.2.0",
+  "description": "Domain developer agents: one worker per core-banking domain (accounts, cards, payments, lending, customer, ledger, open-finance) that designs and scaffolds microservices under the domain's regulatory policy.",
+  "private": true,
+  "main": "dist/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "tsc -b && node --test \"dist/**/*.test.js\"",
+    "demo": "node dist/main.js",
+    "start": "AGENT_MODE=serve node dist/main.js",
+    "dev": "tsx src/main.ts",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  },
+  "dependencies": {
+    "@redbank/security-lib": "*",
+    "@redbank/shared-core": "*",
+    "zod": "^3.23.8"
+  }
+}

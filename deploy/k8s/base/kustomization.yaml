@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespaces.yaml
+  - config.yaml
+  - secrets.yaml
+  - gateway.yaml
+  - orchestrator.yaml
+  - agents.yaml
+  - agent3-rbac.yaml
+  - domain-agents.yaml
+  - mesh.yaml
+  - network.yaml
+  - monitoring.yaml

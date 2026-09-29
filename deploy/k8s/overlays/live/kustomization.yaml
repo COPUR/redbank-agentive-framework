@@ -1,0 +1,26 @@
+# Live mode: real inference endpoint, real integrations, secrets from the
+# External Secrets Operator (replace secrets.yaml with an ExternalSecret).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target: { kind: ConfigMap, name: redbank-config }
+    patch: |-
+      - op: replace
+        path: /data/REDBANK_MODE
+        value: live
+      - op: replace
+        path: /data/VLLM_BASE_URL
+        value: http://vllm.inference.svc.cluster.local:8000/v1
+      - op: add
+        path: /data/VLLM_MODEL_EMBEDDING
+        value: BAAI/bge-m3
+      - op: add
+        path: /data/KAFKA_REST_URL
+        value: http://kafka-rest.data.svc.cluster.local:8082
+  - target: { kind: Deployment, name: agent-gateway }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3

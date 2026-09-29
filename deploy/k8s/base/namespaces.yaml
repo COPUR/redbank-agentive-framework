@@ -1,0 +1,20 @@
+# Namespaces of the agent fleet. Istio injection is enabled per namespace; the
+# mesh policy (mesh.yaml) turns mTLS STRICT on for all of them.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gateway
+  labels: { istio-injection: enabled, redbank.ae/tier: perimeter }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orchestration
+  labels: { istio-injection: enabled, redbank.ae/tier: orchestration }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agents
+  labels: { istio-injection: enabled, redbank.ae/tier: agents }

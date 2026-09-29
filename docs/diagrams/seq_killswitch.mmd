@@ -1,0 +1,29 @@
+---
+title: Autonomous incident response (kill switch)
+---
+sequenceDiagram
+    autonumber
+    participant Agent3 as Agent 3 (Scoper)
+    participant TRA as TraGenerator (rules)
+    participant KS as KillSwitch
+    participant Istio as IdentityRevoker (Istio / SPIFFE)
+    participant K8s as WorkloadController (Kubernetes)
+    participant Kafka as EventSeverer (Kafka admin)
+    participant Vec as MemoryFreezer (pgvector)
+    participant Bus as EventBus
+
+    Agent3->>TRA: detectDeterministicViolations(LLD)
+    TRA-->>Agent3: CDE_DIRECT_ACCESS_DETECTED
+    Agent3->>Agent3: model verdict: severity CRITICAL, origin agent2-topographer
+    Agent3->>KS: execute(target{agentId, workload, spiffeId}, reason, triggeredBy)
+    KS->>Istio: revoke(spiffeId)
+    Istio-->>KS: ok | skipped (adapter not configured)
+    KS->>K8s: scaleToZero(workload, namespace)
+    K8s-->>KS: ok | skipped
+    KS->>Kafka: sever(agentId)
+    Kafka-->>KS: ok | skipped
+    KS->>Vec: freeze(agentId)
+    Vec-->>KS: ok | skipped
+    Note over KS: every step runs even if an earlier one failed
+    KS->>Bus: publish killswitch.executed (report)
+    KS-->>Agent3: report{neutralised = identity ok AND scale ok}

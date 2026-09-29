@@ -1,0 +1,34 @@
+---
+title: System Context (C4 L1) — RedBank Agentive Framework
+---
+flowchart LR
+    engineer(["👤 Software Engineer<br/>submits PRDs and low-level designs"])
+    architect(["👤 Lead Architect<br/>reviews TRAs, approves HITL requests"])
+
+    subgraph aws["RedBank AWS account, UAE region — sovereign boundary"]
+        framework[["RedBank Agentive Framework<br/>multi-agent system that engineers, orchestrates,<br/>validates and develops core-banking architectures<br/>and microservices with local LLM inference"]]
+    end
+
+    jira[("Atlassian Jira<br/>PRDs in, tech-debt epics out")]
+    jama[("Jama Connect<br/>requirements traceability")]
+    cmdb[("CMDB<br/>configuration items, CDC events")]
+    slack["Slack<br/>human-in-the-loop approvals"]
+    regs[("CBUAE / PCI SSC publications<br/>regulatory corpus")]
+    git[("Git provider / GitOps<br/>generated microservice scaffolds")]
+
+    engineer -- "intents · HTTPS + DPoP proof" --> framework
+    framework -- "reads PRDs, raises epics" --> jira
+    framework -- "syncs RTM rows" --> jama
+    cmdb -- "CDC events · Kafka (target)" --> framework
+    framework -- "approval requests · webhook" --> slack
+    architect -- "approve / deny" --> slack
+    slack -- "signed decision callback · HMAC" --> framework
+    regs -- "ingested into the regulatory corpus" --> framework
+    framework -- "scaffold pull requests (target)" --> git
+
+    classDef person fill:#08427b,color:#fff,stroke:#052e56
+    classDef system fill:#1168bd,color:#fff,stroke:#0b4884
+    classDef ext fill:#8a8a8a,color:#fff,stroke:#6b6b6b
+    class engineer,architect person
+    class framework system
+    class jira,jama,cmdb,slack,regs,git ext

@@ -1,12 +1,23 @@
 {
   "name": "@redbank/agent5-dora",
-  "version": "1.0.0",
+  "version": "2.2.0",
+  "description": "Agent 5: DORA auditor. Listens to CMDB change events, computes the Technical Debt Index, assigns Tech Radar rings and raises refactoring epics.",
+  "private": true,
   "main": "dist/index.js",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "tsc"
+    "build": "tsc -b",
+    "test": "tsc -b && node --test \"dist/**/*.test.js\"",
+    "demo": "node dist/main.js",
+    "start": "AGENT_MODE=serve node dist/main.js",
+    "dev": "tsx src/main.ts",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
   },
   "dependencies": {
+    "@redbank/security-lib": "*",
     "@redbank/shared-core": "*",
-    "@redbank/security-lib": "*"
+    "zod": "^3.23.8"
   }
 }

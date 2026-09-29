@@ -1,0 +1,464 @@
+# The seven domain developer agents: one worker per business domain from the
+# same image; REDBANK_DOMAIN selects the domain and the activity namespace.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: domain-accounts
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domain-accounts
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-accounts
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: domain-accounts
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: domain-accounts
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: domain-accounts
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+            # Scaffolds are returned to the orchestrator, which writes them; the worker's filesystem is read-only.
+            - { name: GENERATED_DIR, value: "" }
+            - { name: REDBANK_DOMAIN, value: accounts }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domain-accounts
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-accounts
+spec:
+  selector:
+    app.kubernetes.io/name: domain-accounts
+  ports: [{ name: http, port: 8081, targetPort: http }]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: domain-cards
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domain-cards
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-cards
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: domain-cards
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: domain-cards
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: domain-cards
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+            # Scaffolds are returned to the orchestrator, which writes them; the worker's filesystem is read-only.
+            - { name: GENERATED_DIR, value: "" }
+            - { name: REDBANK_DOMAIN, value: cards }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domain-cards
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-cards
+spec:
+  selector:
+    app.kubernetes.io/name: domain-cards
+  ports: [{ name: http, port: 8081, targetPort: http }]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: domain-payments
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domain-payments
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-payments
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: domain-payments
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: domain-payments
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: domain-payments
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+            # Scaffolds are returned to the orchestrator, which writes them; the worker's filesystem is read-only.
+            - { name: GENERATED_DIR, value: "" }
+            - { name: REDBANK_DOMAIN, value: payments }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domain-payments
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-payments
+spec:
+  selector:
+    app.kubernetes.io/name: domain-payments
+  ports: [{ name: http, port: 8081, targetPort: http }]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: domain-lending
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domain-lending
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-lending
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: domain-lending
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: domain-lending
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: domain-lending
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+            # Scaffolds are returned to the orchestrator, which writes them; the worker's filesystem is read-only.
+            - { name: GENERATED_DIR, value: "" }
+            - { name: REDBANK_DOMAIN, value: lending }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domain-lending
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-lending
+spec:
+  selector:
+    app.kubernetes.io/name: domain-lending
+  ports: [{ name: http, port: 8081, targetPort: http }]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: domain-customer
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domain-customer
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-customer
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: domain-customer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: domain-customer
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: domain-customer
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+            # Scaffolds are returned to the orchestrator, which writes them; the worker's filesystem is read-only.
+            - { name: GENERATED_DIR, value: "" }
+            - { name: REDBANK_DOMAIN, value: customer }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domain-customer
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-customer
+spec:
+  selector:
+    app.kubernetes.io/name: domain-customer
+  ports: [{ name: http, port: 8081, targetPort: http }]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: domain-ledger
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domain-ledger
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-ledger
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: domain-ledger
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: domain-ledger
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: domain-ledger
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+            # Scaffolds are returned to the orchestrator, which writes them; the worker's filesystem is read-only.
+            - { name: GENERATED_DIR, value: "" }
+            - { name: REDBANK_DOMAIN, value: ledger }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domain-ledger
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-ledger
+spec:
+  selector:
+    app.kubernetes.io/name: domain-ledger
+  ports: [{ name: http, port: 8081, targetPort: http }]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: domain-open-finance
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domain-open-finance
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-open-finance
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: domain-open-finance
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: domain-open-finance
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: domain-open-finance
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+            # Scaffolds are returned to the orchestrator, which writes them; the worker's filesystem is read-only.
+            - { name: GENERATED_DIR, value: "" }
+            - { name: REDBANK_DOMAIN, value: open-finance }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domain-open-finance
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: domain-open-finance
+spec:
+  selector:
+    app.kubernetes.io/name: domain-open-finance
+  ports: [{ name: http, port: 8081, targetPort: http }]

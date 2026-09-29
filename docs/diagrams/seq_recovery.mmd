@@ -1,0 +1,28 @@
+---
+title: Self-healing inference loop (CognitiveClient.askJson)
+---
+sequenceDiagram
+    autonumber
+    participant Agent
+    participant CC as CognitiveClient
+    participant Cache as SemanticCache
+    participant LLM as LlmProvider (vLLM, Llama 3.3 70B)
+    participant Zod as Zod schema
+    participant Ledger as CostLedger
+
+    Agent->>CC: askLlm(prompt, {schema, schemaName})
+    CC->>Cache: lookup(namespace = agent:schema:tier, prompt)
+    Cache-->>CC: miss (hash + embedding computed)
+    CC->>LLM: complete(system = JSON Schema contract, user = prompt) [attempt 1]
+    LLM-->>CC: '{"isValid": "yes", "flaggedViolations": [] '
+    CC->>Ledger: record(usage, tier)
+    CC->>Zod: JSON.parse → safeParse
+    Zod-->>CC: issues: isValid expected boolean, received string
+    Note over CC: append rejected output + issues as new turns
+    CC->>LLM: complete(... + assistant(rejected) + user(correction)) [attempt 2]
+    LLM-->>CC: '{"isValid": true, "flaggedViolations": []}'
+    CC->>Ledger: record(usage, tier)
+    CC->>Zod: safeParse
+    Zod-->>CC: valid object
+    CC->>Cache: remember(namespace, prompt, object, cost)
+    CC-->>Agent: {data, attempts: 2, costUsd, cached: false}

@@ -1,12 +1,23 @@
 {
   "name": "@redbank/security-lib",
-  "version": "1.0.0",
+  "version": "2.2.0",
+  "description": "Zero-Trust guards for the RedBank Agentive Framework: PII sanitiser, prompt guard, RFC 9449 DPoP verification and the autonomous kill switch.",
+  "private": true,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "tsc"
+    "build": "tsc -b",
+    "test": "tsc -b && node --test \"dist/**/*.test.js\"",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
   },
   "dependencies": {
-    "@redbank/shared-core": "*"
+    "@redbank/shared-core": "*",
+    "zod": "^3.23.8"
   }
 }

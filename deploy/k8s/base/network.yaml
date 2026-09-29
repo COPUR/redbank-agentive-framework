@@ -1,0 +1,63 @@
+# Default-deny network policies with the same call graph as the mesh policy,
+# so a misconfigured sidecar can never widen reachability. No pod may reach the
+# public internet: inference, data and events are in-country services.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: gateway
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-ingress } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: orchestration } } }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } } }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: inference } } }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: orchestration
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: gateway } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: agents } } }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } } }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: data } } }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }, { port: 443 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: agents
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: orchestration } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: inference } } }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: data } } }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } } }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }, { port: 443 }]

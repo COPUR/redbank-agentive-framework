@@ -1,0 +1,319 @@
+# The five governance agents (Agents 1-5) as activity workers.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent1-ingestion
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent1-ingestion
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: agent1-ingestion
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent1-ingestion
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent1-ingestion
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: agent1-ingestion
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/agent1-ingestion:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent1-ingestion
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: agent1-ingestion
+spec:
+  selector:
+    app.kubernetes.io/name: agent1-ingestion
+  ports: [{ name: http, port: 8081, targetPort: http }]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent2-topographer
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent2-topographer
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: agent2-topographer
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent2-topographer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent2-topographer
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: agent2-topographer
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/agent2-topographer:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent2-topographer
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: agent2-topographer
+spec:
+  selector:
+    app.kubernetes.io/name: agent2-topographer
+  ports: [{ name: http, port: 8081, targetPort: http }]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent3-scoper
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent3-scoper
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: agent3-scoper
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent3-scoper
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent3-scoper
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: agent3-scoper
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/agent3-scoper:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+            # Kill-switch integrations: the pod's own service-account token (RBAC in agent3-rbac.yaml).
+            - { name: KUBERNETES_API_URL, value: https://kubernetes.default.svc }
+            - { name: KUBERNETES_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent3-scoper
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: agent3-scoper
+spec:
+  selector:
+    app.kubernetes.io/name: agent3-scoper
+  ports: [{ name: http, port: 8081, targetPort: http }]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent4-governor
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent4-governor
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: agent4-governor
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent4-governor
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent4-governor
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: agent4-governor
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/agent4-governor:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent4-governor
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: agent4-governor
+spec:
+  selector:
+    app.kubernetes.io/name: agent4-governor
+  ports: [{ name: http, port: 8081, targetPort: http }]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent5-dora
+  namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent5-dora
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: agent5-dora
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent5-dora
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent5-dora
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: agent5-dora
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/agent5-dora:2.2.0
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent5-dora
+  namespace: agents
+  labels:
+    app.kubernetes.io/name: agent5-dora
+spec:
+  selector:
+    app.kubernetes.io/name: agent5-dora
+  ports: [{ name: http, port: 8081, targetPort: http }]

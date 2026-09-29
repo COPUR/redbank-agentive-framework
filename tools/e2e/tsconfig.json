@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": ["src/**/*"],
+  "references": [
+    { "path": "../../packages/shared-core" },
+    { "path": "../../packages/security-lib" },
+    { "path": "../../apps/agent-gateway" },
+    { "path": "../../apps/temporal-orchestrator" },
+    { "path": "../../apps/agent1-ingestion" },
+    { "path": "../../apps/agent2-topographer" },
+    { "path": "../../apps/agent3-scoper" },
+    { "path": "../../apps/agent4-governor" },
+    { "path": "../../apps/agent5-dora" }
+  ]
+}

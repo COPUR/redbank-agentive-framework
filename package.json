@@ -1,17 +1,37 @@
 {
   "name": "redbank-agentive-framework-monorepo",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "private": true,
+  "description": "RedBank Agentive-Architecture-Framework: a Zero-Trust, AI-native multi-agent monorepo for engineering, orchestrating and validating core-banking architectures.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/*",
+    "tools/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present"
+    "build": "tsc -b",
+    "typecheck": "tsc -b --dry",
+    "test": "npm run build && node --test \"packages/*/dist/**/*.test.js\" \"apps/*/dist/**/*.test.js\" \"tools/*/dist/**/*.test.js\"",
+    "test:watch": "node --test --watch \"packages/*/dist/**/*.test.js\" \"apps/*/dist/**/*.test.js\" \"tools/*/dist/**/*.test.js\"",
+    "clean": "tsc -b --clean && rm -rf packages/*/dist apps/*/dist tools/*/dist",
+    "demo": "npm run build && npm run demo --workspaces --if-present",
+    "demo:agents": "npm run build && for a in agent1-ingestion agent2-topographer agent3-scoper agent4-governor agent5-dora domain-agent; do node apps/$a/dist/main.js || exit 1; done",
+    "start:gateway": "npm run build && AGENT_MODE=serve node apps/agent-gateway/dist/main.js",
+    "start:orchestrator": "npm run build && AGENT_MODE=serve node apps/temporal-orchestrator/dist/main.js",
+    "start:portal": "sh apps/storyboard-ui/serve.sh",
+    "docs:diagrams": "sh docs/diagrams/render.sh",
+    "demo:orchestrator": "npm run build && node apps/temporal-orchestrator/dist/main.js",
+    "demo:gateway": "npm run build && node apps/agent-gateway/dist/main.js",
+    "test:e2e": "npm run build && node --test \"tools/e2e/dist/**/*.test.js\"",
+    "demo:domains": "npm run build && node apps/domain-agent/dist/main.js"
   },
   "devDependencies": {
-    "typescript": "^5.3.3",
-    "@types/node": "^20.10.0"
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.3.3"
   }
 }

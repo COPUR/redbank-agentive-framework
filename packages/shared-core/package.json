@@ -1,13 +1,22 @@
 {
   "name": "@redbank/shared-core",
-  "version": "1.0.0",
+  "version": "2.2.0",
+  "description": "Cognitive core of the RedBank Agentive Framework: ports, adapters, Zod-validated inference client, semantic cache, FinOps ledger and human-in-the-loop manager.",
+  "private": true,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "tsc"
+    "build": "tsc -b",
+    "test": "tsc -b && node --test \"dist/**/*.test.js\"",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
   },
   "dependencies": {
-    "zod": "^3.22.4",
-    "kafkajs": "^2.2.4"
+    "zod": "^3.23.8"
   }
 }

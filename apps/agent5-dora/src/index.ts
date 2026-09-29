@@ -1,22 +1,12 @@
-import { logger, vLLMClient } from '@redbank/shared-core';
-import { Sanitizer } from '@redbank/security-lib';
-import { DebtCalculator } from './debt_calculator';
-
-async function startAgent5() {
-    logger.info('--- Agent 5: AI-Native Auditor Executing ---');
-    
-    const rawCdcLog = "CMDB CDC Event: Monolithic Oracle DB found. DBA PAN: 4111-9999-9999-9999";
-    const sanitizedCdcLog = Sanitizer.maskPii(rawCdcLog);
-
-    const llm = new vLLMClient();
-    const llmOutput = await llm.askLLM(sanitizedCdcLog);
-
-    const calculator = new DebtCalculator();
-    if (llmOutput.techRadar === "HOLD") {
-        calculator.analyzeArchitectureDebt("Cards_Domain_Oracle_DB", true, true);
-    }
-    
-    logger.info("[Temporal Activity] Agent 5 Debt Calculation Completed.");
-}
-
-startAgent5().catch(err => logger.error(`Agent 5 Error: ${err}`));
+/** @redbank/agent5-dora: public API (no side effects). The process entry point is `main.ts`. */
+export { DoraAgent } from './agent';
+export type { DoraAgentDeps, DoraAuditResult } from './agent';
+export { createActivities, selectIssueTracker } from './activities';
+export { JiraRestIssueTracker } from './jira_rest_issue_tracker';
+export type { JiraRestOptions } from './jira_rest_issue_tracker';
+export { DebtCalculator } from './debt_calculator';
+export type { DebtAssessment } from './debt_calculator';
+export { demoEvent, healthyEvent, mockRules } from './fixtures';
+export { SimulatedIssueTracker } from './issue_tracker';
+export type { IssueTracker } from './issue_tracker';
+export * from './schemas';

@@ -1,0 +1,9 @@
+{
+  "name": "@redbank/storyboard-ui",
+  "version": "2.1.0",
+  "description": "Static executive portal (storyboard) presenting the framework to ARB/CAB and presales audiences. Not a deployable service.",
+  "private": true,
+  "scripts": {
+    "start": "sh serve.sh"
+  }
+}

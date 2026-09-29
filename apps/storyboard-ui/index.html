@@ -13,7 +13,7 @@
         <aside class="sidebar">
             <div class="brand">
                 <h1>REDBANK AI</h1>
-                <p class="subtitle">ENTERPRISE PORTAL v4.0</p>
+                <p class="subtitle">ENTERPRISE PORTAL · v2.2.0</p>
             </div>
             <nav class="story-nav" id="storyNav">
                 <button class="nav-btn active" data-target="slide-motivation">
@@ -67,6 +67,9 @@
                         
                         <h3>Bounded Specialization</h3>
                         <p>The DDD concept of "Bounded Context" must evolve into <strong>"Bounded Specialization" (Role Boundaries)</strong> to define AI agent decision-making limits. We have transitioned from monolithic services to autonomous Domain Agents capable of understanding goals and reasoning.</p>
+
+                        <h3>Domain Developer Agents</h3>
+                        <p>Seven agents — accounts, cards, payments, lending, customer, ledger and open finance — develop the microservices of their own domain. The model proposes a service design; the domain's <strong>policy in code</strong> repairs it (card numbers tokenised, sensitive authentication data never stored, ledger APIs never exposed outside the mesh, data pinned to the UAE) and records every repair; a deterministic generator produces the scaffold — contracts, schema, skeleton, tests, deployment — that Agent 3 scans and the CAB approves. One intent, <code>Develop_Estate</code>, turns a CMDB export into one reviewed scaffold per bounded context.</p>
                         
                         <div class="highlight-box">
                             <strong>The True Challenge:</strong> Overcoming physical bottlenecks like Time-to-First-Token (TTFT) latency, GPU memory bandwidth, and thermodynamic limits.
@@ -84,7 +87,7 @@
                 <div class="content-scroll">
                     <div class="prose-text">
                         <h3>Compute-Aware Routing (Model Cascading)</h3>
-                        <p>Waking up massive 70B parameter models for simple tasks is architectural malpractice. Our internal <code>vLLMClient</code> actively routes simple requests to ultra-fast Small Language Models (SLMs) and reserves the heavy LLM solely for complex reasoning.</p>
+                        <p>Waking up massive 70B parameter models for simple tasks is architectural malpractice. Our <code>CognitiveClient</code> routes extraction and classification to a small instruct model (SLM tier) and reserves the 70B model solely for architectural reasoning; a separate Llama Guard classifier serves the guard tier. Every call is priced per tier.</p>
                         
                         <table class="data-table">
                             <thead>
@@ -132,7 +135,7 @@
                         <p>Public AI APIs violate CBUAE Data Residency laws and expose PII to multi-tenant vulnerabilities. The RedBank AI-Native Framework operates completely within an isolated, localized AWS VPC. There is <strong>no egress</strong> to public AI providers.</p>
                         
                         <h3>Streaming DLP & Cognitive Security</h3>
-                        <p>In an era of cognitive threats, perimeter defense is not enough. The RedBank Cognitive Gateway streams all payloads through an edge Security SLM (Llama-Guard-8B). It deterministically drops any Stored XSS or Prompt Injection attack before the payload ever reaches the internal Agent Fleet.</p>
+                        <p>In an era of cognitive threats, perimeter defense is not enough. The RedBank Agent Gateway verifies a DPoP proof of possession on every request (RFC 9449), then runs the payload through deterministic heuristics and a Llama Guard 3 classifier. Prompt injection, exfiltration attempts and stored XSS are dropped before the payload ever reaches the agent fleet.</p>
                         
                         <h3>Zero-Trust Incident Response</h3>
                         <p>If compliance is breached (e.g., an agent attempts to bypass FAPI2 and query the CDE directly), the framework executes a hardware-level <strong>Kill Switch</strong>—revoking SPIFFE identities via Istio and scaling the pod to zero replicas.</p>
@@ -149,10 +152,10 @@
                 <div class="content-scroll">
                     <div class="prose-text">
                         <h3>Temporal.io Stateful Orchestration</h3>
-                        <p>Legacy Kafka Sagas are insufficient for AI orchestration. We utilize <strong>Temporal.io</strong> to persist workflow states durably to disk. When an Agent requires Human-in-the-Loop (HITL) CAB approval for a high-risk change, the Node.js thread is suspended. It waits days if necessary, resuming only upon cryptographic Slack approval.</p>
+                        <p>Decisions that wait on humans must not depend on a process staying alive. Workflows persist their state after every step and <strong>suspend</strong> when a Human-in-the-Loop CAB approval is required, resuming only on a verified Slack decision — days later and in another process if necessary. Steps run as activities on the agents' own workers; an estate fans out into child workflows, one per bounded context, each with its own approval. The interim durable runtime demonstrates this today, end to end over HTTP; <strong>Temporal.io</strong> is the target runtime.</p>
                         
                         <h3>Automated Self-Healing Loops</h3>
-                        <p>LLMs are inherently non-deterministic. If the <code>vLLMClient</code> returns malformed JSON, the <code>Zod</code> schema validator will throw a SyntaxError. The Node.js client automatically catches this crash, amends the prompt with the exact Error Stack Trace, and retries the inference autonomously.</p>
+                        <p>LLMs are inherently non-deterministic. If the model returns malformed JSON or violates its <code>Zod</code> contract, <code>CognitiveClient</code> rejects the answer, appends the rejected output and the exact validator issues to the conversation and retries autonomously, within a bounded budget. Every attempt is priced.</p>
                     </div>
                 </div>
             </div>
@@ -189,7 +192,7 @@
                         
                         <ol class="tech-list">
                             <li><strong>Pre-Processing:</strong> The Agent's harness gathers context, passes it through <code>Sanitizer.maskPii()</code>, and checks the <code>SemanticCache</code>.</li>
-                            <li><strong>Inference:</strong> Context hits the local <code>vLLMClient</code> where Compute-Aware Routing (askSLM vs askLLM) is applied.</li>
+                            <li><strong>Inference:</strong> Context hits the local <code>CognitiveClient</code> where Compute-Aware Routing (<code>askSlm</code> vs <code>askLlm</code>) and the semantic cache are applied.</li>
                             <li><strong>Post-Processing:</strong> The JSON output is validated via Zod and passed to deterministic Business Logic classes (e.g., SchemaGen, KafkaPublish).</li>
                         </ol>
                     </div>

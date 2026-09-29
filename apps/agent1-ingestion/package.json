@@ -1,12 +1,23 @@
 {
   "name": "@redbank/agent1-ingestion",
-  "version": "1.0.0",
+  "version": "2.2.0",
+  "description": "Agent 1: ingests Jira PRDs, infers the BIAN service domain and synchronises a Requirements Traceability Matrix with Jama.",
+  "private": true,
   "main": "dist/index.js",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "tsc"
+    "build": "tsc -b",
+    "test": "tsc -b && node --test \"dist/**/*.test.js\"",
+    "demo": "node dist/main.js",
+    "start": "AGENT_MODE=serve node dist/main.js",
+    "dev": "tsx src/main.ts",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
   },
   "dependencies": {
+    "@redbank/security-lib": "*",
     "@redbank/shared-core": "*",
-    "@redbank/security-lib": "*"
+    "zod": "^3.23.8"
   }
 }

@@ -1,0 +1,50 @@
+# Agent 3 (Scoper) executes the kill switch: it may scale deployments in the
+# agents namespace to zero and create DENY AuthorizationPolicies. Nothing else.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kill-switch
+  namespace: agents
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent3-kill-switch
+  namespace: agents
+subjects:
+  - kind: ServiceAccount
+    name: agent3-scoper
+    namespace: agents
+roleRef:
+  kind: Role
+  name: kill-switch
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kill-switch-mesh
+  namespace: istio-system
+rules:
+  - apiGroups: ["security.istio.io"]
+    resources: ["authorizationpolicies"]
+    verbs: ["create", "update", "get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent3-kill-switch-mesh
+  namespace: istio-system
+subjects:
+  - kind: ServiceAccount
+    name: agent3-scoper
+    namespace: agents
+roleRef:
+  kind: Role
+  name: kill-switch-mesh
+  apiGroup: rbac.authorization.k8s.io

@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Local runtime state (durable workflow store, caches, generated scaffolds)
+.state/
+.redbank/
+.generated/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Logs and OS noise
+*.log
+npm-debug.log*
+.DS_Store

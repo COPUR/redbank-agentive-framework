@@ -1,0 +1,50 @@
+---
+title: Container Diagram (C4 L2) — inside the sovereign boundary
+---
+flowchart TB
+    engineer(["👤 Engineer / Product Owner"])
+    slack["Slack<br/>HITL approvals"]
+
+    subgraph eks["EKS application subnet"]
+        direction TB
+        gateway["Agent Gateway<br/><i>Node.js (node:http)</i><br/>DPoP verification · prompt firewall<br/>intent → workflow · approval callback"]
+        orchestrator["Orchestrator<br/><i>durable runtime (interim) → Temporal.io (target)</i><br/>stateful intent workflows · child workflows<br/>suspend on HITL, resume on signal"]
+        agents["Governance agents<br/><i>Agents 1–5, activity workers</i><br/>Deterministic Sandwich: Zod in, Zod out<br/>business rules in code"]
+        domains["Domain developer agents<br/><i>accounts · cards · payments · lending<br/>customer · ledger · open-finance</i><br/>design (model) → policy (code) → scaffold (code)"]
+        pgvector[("PostgreSQL + pgvector<br/>semantic cache · regulatory corpus · memory freezes")]
+        kafka[["Event backbone<br/><i>AWS MSK via Kafka REST proxy · in-memory bus (mock)</i><br/>CDC · audit · incidents · HITL decisions"]]
+    end
+
+    subgraph gpu["Air-gapped GPU subnet — no internet gateway"]
+        direction LR
+        guard["vLLM · Llama Guard 3 8B<br/><i>guard tier</i>"]
+        slm["vLLM · Llama 3.1 8B Instruct<br/><i>slm tier</i>"]
+        llm["vLLM · Llama 3.3 70B Instruct<br/><i>llm tier</i>"]
+        embed["vLLM · embedding model"]
+    end
+
+    engineer -- "POST /v1/intents · DPoP" --> gateway
+    gateway -- "inspect payload" --> guard
+    gateway -- "POST /v1/workflows · service token" --> orchestrator
+    orchestrator -- "POST /v1/activities/:name · mTLS + service token" --> agents
+    orchestrator -- "domain.designService · generateService" --> domains
+    agents -- "askSlm()" --> slm
+    agents -- "askLlm()" --> llm
+    domains -- "askLlm(ServiceDesign)" --> llm
+    agents -- "embed()" --> embed
+    agents <-- "cache lookup / store · SQL" --> pgvector
+    agents <-- "publish · consume" --> kafka
+    orchestrator -- "approval request · webhook" --> slack
+    slack -- "POST /v1/approvals/:id · signed" --> gateway
+    gateway -- "POST /v1/approvals/:requestId" --> orchestrator
+
+    classDef person fill:#08427b,color:#fff,stroke:#052e56
+    classDef container fill:#438dd5,color:#fff,stroke:#2e6295
+    classDef store fill:#3b7bbf,color:#fff,stroke:#2e6295
+    classDef model fill:#6b4c9a,color:#fff,stroke:#4a3470
+    classDef ext fill:#8a8a8a,color:#fff,stroke:#6b6b6b
+    class engineer person
+    class gateway,orchestrator,agents,domains container
+    class pgvector,kafka store
+    class guard,slm,llm,embed model
+    class slack ext

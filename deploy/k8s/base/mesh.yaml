@@ -1,0 +1,88 @@
+# Zero-Trust mesh policy: STRICT mTLS everywhere and explicit caller allow-lists
+# derived from the call graph (ingress -> gateway -> orchestrator -> agents).
+# Prometheus may scrape /metrics; nothing else crosses namespaces.
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: gateway
+spec:
+  mtls: { mode: STRICT }
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: orchestration
+spec:
+  mtls: { mode: STRICT }
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: agents
+spec:
+  mtls: { mode: STRICT }
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: gateway-ingress
+  namespace: gateway
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: agent-gateway }
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/istio-ingress/sa/istio-ingressgateway"]
+      to:
+        - operation: { paths: ["/v1/*", "/healthz"] }
+    - from:
+        - source:
+            principals: ["cluster.local/ns/monitoring/sa/prometheus"]
+      to:
+        - operation: { methods: ["GET"], paths: ["/metrics", "/healthz"] }
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: orchestrator-callers
+  namespace: orchestration
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: temporal-orchestrator }
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/gateway/sa/agent-gateway"]
+      to:
+        - operation: { paths: ["/v1/*", "/healthz"] }
+    - from:
+        - source:
+            principals: ["cluster.local/ns/monitoring/sa/prometheus"]
+      to:
+        - operation: { methods: ["GET"], paths: ["/metrics", "/healthz"] }
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: agent-callers
+  namespace: agents
+spec:
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/orchestration/sa/temporal-orchestrator"]
+      to:
+        - operation: { methods: ["POST"], paths: ["/v1/activities/*"] }
+    - from:
+        - source:
+            principals: ["cluster.local/ns/orchestration/sa/temporal-orchestrator", "cluster.local/ns/monitoring/sa/prometheus"]
+      to:
+        - operation: { methods: ["GET"], paths: ["/metrics", "/healthz"] }

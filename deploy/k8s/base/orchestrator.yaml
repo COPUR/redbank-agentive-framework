@@ -1,0 +1,82 @@
+# The durable workflow runtime. One replica with a persistent volume for the
+# file-backed store (the target runtime is Temporal.io with its own persistence);
+# the compare-and-set on workflow revisions makes a second replica safe only
+# with a shared database store, so keep replicas at 1 with this store.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: temporal-orchestrator
+  namespace: orchestration
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal-orchestrator
+  namespace: orchestration
+  labels:
+    app.kubernetes.io/name: temporal-orchestrator
+    app.kubernetes.io/part-of: redbank-agentive-framework
+    redbank.ae/data-residency: uae
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: temporal-orchestrator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: temporal-orchestrator
+        app.kubernetes.io/part-of: redbank-agentive-framework
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: temporal-orchestrator
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.redbank.local/redbank-agentive/temporal-orchestrator:2.2.0
+          ports: [{ name: http, containerPort: 8082 }]
+          envFrom:
+            - configMapRef: { name: redbank-config }
+            - secretRef: { name: redbank-secrets }
+          env:
+            - { name: AGENT_MODE, value: serve }
+          volumeMounts:
+            - { name: state, mountPath: /state }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+      volumes:
+        - name: state
+          persistentVolumeClaim: { claimName: orchestrator-state }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal-orchestrator
+  namespace: orchestration
+  labels:
+    app.kubernetes.io/name: temporal-orchestrator
+spec:
+  selector:
+    app.kubernetes.io/name: temporal-orchestrator
+  ports: [{ name: http, port: 8082, targetPort: http }]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: orchestrator-state
+  namespace: orchestration
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 5Gi }

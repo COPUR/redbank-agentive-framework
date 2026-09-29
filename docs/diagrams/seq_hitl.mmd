@@ -1,0 +1,29 @@
+---
+title: Human-in-the-loop approval with durable suspension
+---
+sequenceDiagram
+    autonumber
+    actor Architect as Lead Architect
+    participant Orchestrator as Orchestrator (durable runtime / Temporal)
+    participant Store as State store (file / Temporal DB)
+    participant Agent4 as Agent 4 (Governor)
+    participant HITL as HitlManager
+    participant Slack
+    participant Gateway as Agent Gateway
+
+    Orchestrator->>Agent4: activity evaluateBuildVsBuy
+    Agent4->>Agent4: matrix → BUILD_CUSTOM, risk HIGH
+    Agent4->>HITL: requestHumanApproval(context, HIGH)
+    HITL->>Slack: Block Kit message (Approve / Deny, value = requestId)
+    HITL-->>Orchestrator: activity result: suspended (awaiting approval requestId)
+    Orchestrator->>Store: persist state SUSPENDED
+    Note over Orchestrator,Store: No memory held while waiting — process may restart
+
+    Architect->>Slack: clicks Approve
+    Slack->>Gateway: POST /v1/approvals/{requestId} (X-Slack-Signature)
+    Gateway->>Gateway: verify HMAC signature + timestamp window
+    Gateway->>Orchestrator: signal(requestId, decision{approved, approver, evidence verified})
+    Orchestrator->>Store: load state, append resumed
+    Orchestrator->>Agent4: continue: generateSchemasAndDeploy
+    Agent4-->>Orchestrator: completed
+    Orchestrator->>Store: persist COMPLETED
