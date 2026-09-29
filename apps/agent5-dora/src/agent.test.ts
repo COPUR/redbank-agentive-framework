@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createRuntime, mockConfig, ScriptedLlmProvider } from '@redbank/shared-core';
+import { bootstrapAgent, createRuntime, InMemoryEventBus, messageText, mockConfig, ScriptedLlmProvider, silentLogger, Topics } from '@redbank/shared-core';
+import { createActivities, subscribeToCdc } from './activities';
 import { DoraAgent } from './agent';
 import { DebtCalculator } from './debt_calculator';
 import { demoEvent, healthyEvent, mockRules } from './fixtures';
@@ -26,7 +27,7 @@ describe('DoraAgent', () => {
         assert.equal(result.debt.tdi, 20);
         assert.equal(result.epicKey, 'TECH-DEBT-1');
         assert.deepEqual(issues.epics[0].labels, ['TECH-DEBT-REFACTOR', 'strangler-fig', 'radar-hold']);
-        const prompts = provider.calls.flatMap((call) => call.messages.map((m) => m.content)).join('\n');
+        const prompts = provider.calls.flatMap((call) => call.messages.map(messageText)).join('\n');
         assert.doesNotMatch(prompts, /4111-1111-1111-1111|dba\.oncall@redbank\.local/);
         await runtime.close();
     });
@@ -39,6 +40,44 @@ describe('DoraAgent', () => {
         assert.equal(result.epicKey, null);
         assert.equal(issues.epics.length, 0);
         await runtime.close();
+    });
+});
+
+describe('Agent 5 in serve mode', () => {
+    it('assesses CMDB change events as they arrive on the bus and dead-letters the ones it cannot', async () => {
+        const events = new InMemoryEventBus({ producer: 'cmdb-cdc' });
+        let stop: (() => void) | undefined;
+        const summary = await bootstrapAgent(
+            {
+                agentId: 'agent5-dora',
+                env: { REDBANK_MODE: 'mock', LOG_LEVEL: 'silent', AGENT_MODE: 'serve', AGENT_PORT: '0', HITL_AUTO_APPROVE_DELAY_MS: '0' },
+                logger: silentLogger,
+                mockRules,
+                events,
+                activities: createActivities,
+                background: subscribeToCdc,
+                shutdownSignal: new Promise<void>((resolve) => {
+                    stop = resolve;
+                }),
+                onListening: () => {
+                    void (async () => {
+                        await events.publish(Topics.CMDB_CDC, 'cmdb.component.changed', demoEvent, { key: demoEvent.component });
+                        await events.publish(Topics.CMDB_CDC, 'cmdb.component.changed', { nonsense: true });
+                        stop?.();
+                    })();
+                }
+            },
+            async () => undefined
+        );
+        assert.equal(summary.outcome, 'SUCCESS');
+        const audit = events.history.filter((event) => event.topic === Topics.AGENT_AUDIT && event.type === 'techradar.assessed');
+        assert.equal(audit.length, 1);
+        assert.equal((audit[0].payload as { techRadar: string }).techRadar, 'HOLD');
+        const dead = events.history.filter((event) => event.topic === Topics.DEAD_LETTER);
+        assert.equal(dead.length, 1, 'the invalid event was dead-lettered, not lost');
+        assert.match((dead[0].payload as { error: string }).error, /component/);
+        assert.equal((dead[0].payload as { consumer: string }).consumer, 'cmdb-cdc');
+        process.exitCode = undefined;
     });
 });
 

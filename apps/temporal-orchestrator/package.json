@@ -1,6 +1,6 @@
 {
   "name": "@redbank/temporal-orchestrator",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Stateful workflow orchestrator: durable, resumable intent workflows with human-in-the-loop suspension. Temporal.io is the target runtime; the interim runtime persists state to a store and survives restarts.",
   "private": true,
   "main": "dist/index.js",

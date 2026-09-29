@@ -1,0 +1,36 @@
+# Live mode: the real inference endpoint, integrations and secrets from AWS
+# Secrets Manager (External Secrets Operator). Sync is *manual*: a change to the
+# live estate is a CAB-approved release — the application shows the diff, a
+# platform engineer syncs it, ArgoCD self-heals drift afterwards but never prunes
+# on its own.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: redbank-agentive-live
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    notifications.argoproj.io/subscribe.on-sync-succeeded.slack: platform-releases
+    notifications.argoproj.io/subscribe.on-health-degraded.slack: platform-oncall
+spec:
+  project: redbank-agentive
+  source:
+    repoURL: https://github.com/COPUR/redbank-agentive-framework.git
+    # Pin releases: move the tag on a CAB-approved change (2.3.0 is the first deployable release).
+    targetRevision: v2.3.0
+    path: deploy/k8s/overlays/live
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    syncOptions:
+      - ServerSideApply=true
+      - PrunePropagationPolicy=foreground
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 3
+      backoff: { duration: 1m, factor: 2, maxDuration: 10m }
+  ignoreDifferences:
+    - group: external-secrets.io
+      kind: ExternalSecret
+      jsonPointers: [/status]

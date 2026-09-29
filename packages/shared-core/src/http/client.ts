@@ -97,11 +97,13 @@ export class JsonHttpClient {
             }
 
             if (!response.ok) {
-                const errorBody = (parsed ?? {}) as { error?: string; detail?: string };
-                const failure = new RemoteCallError(`${method} ${url} → HTTP ${response.status}${errorBody.error ? ` ${errorBody.error}` : ''}`, {
+                // Framework services answer `{error, detail}`; GitHub and most public APIs answer `{message}`.
+                const errorBody = (parsed ?? {}) as { error?: string; detail?: string; message?: string };
+                const detail = errorBody.detail ?? (typeof errorBody.message === 'string' ? errorBody.message : undefined);
+                const failure = new RemoteCallError(`${method} ${url} → HTTP ${response.status}${errorBody.error ? ` ${errorBody.error}` : detail ? ` (${detail})` : ''}`, {
                     status: response.status,
                     code: errorBody.error,
-                    detail: errorBody.detail
+                    detail
                 });
                 if (failure.retryable && attempt <= retries) {
                     await this.sleep(Math.min(2_000, 100 * 2 ** attempt));

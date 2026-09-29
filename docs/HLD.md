@@ -1,6 +1,6 @@
 # High-Level Design (HLD)
 
-**System:** RedBank Agentive-Architecture-Framework · **Version:** 2.2.0 · **Classification:** RESTRICTED / INTERNAL
+**System:** RedBank Agentive-Architecture-Framework · **Version:** 2.3.0 · **Classification:** RESTRICTED / INTERNAL
 
 This document describes the *target* architecture and the design decisions behind it. Where the current code
 stops short of the target, the text says so and points to [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md),
@@ -102,19 +102,25 @@ regulation. Engineers implement the handlers; the contracts, schema and controls
 ![Component diagram](c4_component.svg)
 
 *Top bread:* a Zod input contract rejects malformed webhooks and events before any inference; the sanitiser
-masks PAN (Luhn-validated), IBAN (mod-97), Emirates ID and e-mail. *Meat:* `CognitiveClient.askJson()`
-looks the intent up in the semantic cache, routes to the requested tier, sends the JSON Schema derived from the
-Zod contract as the system prompt, parses and validates the answer, and retries with the validator's issues
-when it is rejected. *Bottom bread:* only the validated object reaches business code — the TRA rules table,
-the decision matrix, the TDI scoring, the DDL generator — which owns every side effect and publishes audit
-events.
+masks PAN (Luhn-validated), IBAN (mod-97), Emirates ID and e-mail; the prompt is prefilled with the domain's
+ubiquitous language and skills, and the vocabulary index adds the terms this request is about. *Meat:*
+`CognitiveClient.askJson()` looks the intent up in the semantic cache, routes to the requested tier, sends the
+JSON Schema derived from the Zod contract as the system prompt, parses and validates the answer, grounds it
+in what the model was given, and retries with the validator's and the grounding issues when it is rejected —
+locally first, on an optional cloud tier last. *Bottom bread:* only the validated, grounded object reaches
+business code — the TRA rules table, the decision matrix, the TDI scoring, the DDL generator, the domain
+policy — which owns every side effect and publishes audit events.
 
 ### 4.2 Compute-aware routing
 
-Tiers are explicit in the API (`askSlm` for extraction and classification, `askLlm` for reasoning, `guard`
-for safety classification) and mapped to model ids in configuration. Agent 2 is the canonical example: the SLM
-extracts entities, the LLM proposes the split. Automatic escalation by task complexity is a possible future
-refinement; explicit tiers keep cost attribution and tests simple.
+Tiers are explicit in the API (`askSlm` for extraction and classification, `askLlm` for reasoning,
+`askVision` for diagrams and screenshots, `guard` for safety classification) and mapped to model ids in
+configuration. Agent 2 is the canonical example: the vision tier reads an attached diagram, the SLM extracts
+entities, the LLM proposes the split. The engine behind the tiers is a configuration profile (vLLM or SGLang,
+ADR 0012): prompts are laid out so the stable domain prefix is cached by the engine, and requests carry a
+scheduling priority (interactive vs. batch) where the engine supports one. Automatic escalation by task
+complexity is deliberately not implemented; what is implemented is the *cascade*: the local tier first, and
+only when it cannot deliver a grounded, valid answer, one attempt on an optional external tier (§4.8).
 
 ### 4.3 Semantic caching
 
@@ -127,11 +133,21 @@ being returned. In live mode the store is pgvector (HNSW index); embeddings come
 
 ![Recovery loop](seq_recovery.svg)
 
-Models occasionally emit malformed JSON or violate the contract. Instead of failing, the client appends the
-rejected output and a precise, path-level description of the problem (e.g. `isValid: Expected boolean,
-received string`, or `score: Invalid value; expected one of 1 | 2 | 3`) and asks again, up to a configured
-number of attempts. Transport errors (5xx, 429, timeouts) are retried with exponential backoff. Every attempt
-is priced; exhaustion raises a typed `LlmOutputInvalidError` carrying the attempts and the last issues.
+Models occasionally emit malformed JSON, violate the contract, or — more insidiously — name things that do
+not exist. Instead of failing, the client appends the rejected output and a precise, path-level description
+of the problem (e.g. `isValid: Expected boolean, received string`, `score: Invalid value; expected one of
+1 | 2 | 3`, or `'cardPossessor' is not in the Cards ubiquitous language; the closest established term is
+'Cardholder' — use it instead`) and asks again, up to a configured number of attempts. Transport errors
+(5xx, 429, timeouts) are retried with exponential backoff behind a circuit breaker. Every attempt is priced;
+exhaustion raises a typed `LlmOutputInvalidError` carrying the attempts and the last issues, or — for
+contracts that prefer a human to a guess — returns the last answer flagged as ungrounded.
+
+**Hallucination detection.** Zod proves the shape; *grounding checks* prove the content: every identifier in
+a design must come from the request or the domain's ubiquitous language, every citation must resolve
+against the regulatory corpus or the extracted inventory, every figure must be plausible. Near misses are
+corrected through the vocabulary vector index (the nearest canonical term); true unknowns are put to a
+human, who either accepts the term into the language or rejects the design. Nothing ungrounded is accepted
+silently, cached, or scaffolded.
 
 ### 4.5 Human-in-the-loop and durable workflows
 
@@ -163,6 +179,22 @@ The semantic cache reuses a validated answer for a *similar* prompt. That is rig
 proposals and wrong for control decisions: a compliance verdict or a service design that differs from a
 cached one by a single fact is a different decision. Those contracts use exact-only caching (ADR 0010): an
 identical re-scan is free, a similar one is re-evaluated.
+
+### 4.8 Ubiquitous language, the vocabulary index and the local-first cascade
+
+Each domain owns a glossary — the DDD ubiquitous language: catalogue vocabulary (BIAN service domains,
+aggregates, commands, events, protected fields), terms a learning skill extracts from every requirement,
+the names of every CAB-approved design, and terms humans accepted in review. The glossary is rendered as a
+stable prompt prefill (the model designs in the bank's words), embedded with the local embedding model into
+a vector index (pgvector in live mode), and matched to every request with a hybrid search — lexical matches
+on terms, aliases and phrases weighted by their distinctiveness, fused with cosine similarity by reciprocal
+rank fusion — so the model also receives the handful of terms this request is about. The same index answers
+the grounding checks' question "which established term is this unknown identifier closest to?".
+
+Inference is local first. The `cloud` tier exists only when a deployment enables it, receives only requests
+the local tiers already failed, only after PII redaction, never with images, and every use is metered,
+logged and visible in `/healthz`. Leaving it off is ADR 0002 unchanged; switching it on is a decision the CAB
+can see (ADR 0013).
 
 ## 5. Security architecture
 
@@ -205,15 +237,28 @@ identical re-scan is free, a similar one is re-evaluated.
   kill-switch outcomes). Traces are the next step.
 * **Delivery.** One multi-stage image per app from the repository root (`node:22-slim`, non-root, serve mode);
   Compose runs the whole fleet locally; Kustomize base and overlays for the cluster (namespaces, mesh and
-  network policy, RBAC, PodMonitor); GitHub Actions builds, tests and smoke-runs every app. ArgoCD applications
-  and the AWS infrastructure (VPCs, EKS, RDS, MSK, GPU nodes) are not part of this repository.
+  network policy, RBAC, PodMonitor; the live overlay takes its secrets from AWS Secrets Manager through the
+  External Secrets Operator and turns on the GitHub provider); ArgoCD `AppProject` and `Application`s deliver
+  the overlays (mock automated, live from a release tag after CAB approval); GitHub Actions builds, tests and
+  smoke-runs every app. The AWS infrastructure itself (VPCs, EKS, RDS, MSK, GPU nodes) is not part of this
+  repository.
+* **Resilience.** Workflow steps retry retryable activity failures with backoff and fail fast on final ones;
+  the inference client trips a circuit breaker after consecutive transport failures; event handlers that
+  throw send the event to a dead-letter topic; an unhandled error stops a serving worker with a FAILED run
+  rather than leaving it half-alive.
+* **Ingress from the SDLC.** Jira webhooks reach Agent 1 (signed), CMDB change events reach Agent 5 (CDC
+  topic), and generated scaffolds leave as pull requests through the Git provider; the gateway rate-limits
+  every client, validates multimodal attachments and publishes its OpenAPI document.
 
 ## 7. Where the implementation stands
 
-The cognitive core, the security guards, the gateway, the interim orchestrator with its API, the five
-governance agents and the seven domain developer agents are implemented and tested in both modes, and the
-fleet runs end to end as separate services. Live integrations exist for inference, pgvector, Slack, Jama,
-Jira, the Kafka REST proxy and Kubernetes/Istio containment. The remaining work is the Temporal SDK, a Git
-provider for generated scaffolds, a native Kafka client, and the cluster and cloud infrastructure. The precise
-state of every capability, with the module that implements it and the next step, is maintained in
-[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Architecture decisions are recorded in [adr/](adr/README.md).
+The cognitive core (with grounding, the knowledge layer and the cascade), the security guards, the gateway,
+the interim orchestrator with its API, the five governance agents and the seven domain developer agents are
+implemented and tested in both modes, and the fleet runs end to end as separate services. Live integrations
+exist for inference (vLLM/SGLang, optional cloud tier), PostgreSQL + pgvector (opened from `DATABASE_URL`),
+Slack, Jama, Jira (REST and webhooks), GitHub pull requests, the Kafka REST proxy and Kubernetes/Istio
+containment; delivery manifests exist for ArgoCD and External Secrets. The remaining work is the Temporal
+SDK, a native Kafka client, the cluster and cloud infrastructure, and tuning the vocabulary thresholds against
+the production embedding model. The precise state of every capability, with the module that implements it
+and the next step, is maintained in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Architecture
+decisions are recorded in [adr/](adr/README.md).

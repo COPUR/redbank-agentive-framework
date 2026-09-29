@@ -1,6 +1,6 @@
 {
   "name": "@redbank/agent4-governor",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Agent 4: enterprise governance. Scores Build-vs-Buy options with a weighted decision matrix and suspends high-risk decisions for human-in-the-loop approval.",
   "private": true,
   "main": "dist/index.js",

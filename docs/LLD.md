@@ -1,6 +1,6 @@
 # Low-Level Design (LLD)
 
-**System:** RedBank Agentive-Architecture-Framework · **Version:** 2.2.0 · **Classification:** RESTRICTED / INTERNAL
+**System:** RedBank Agentive-Architecture-Framework · **Version:** 2.3.0 · **Classification:** RESTRICTED / INTERNAL
 
 This document describes the code as it is. Every section names the module it documents; when in doubt, the
 tests next to each module (`*.test.ts`) are the executable specification. Target-state material that is not
@@ -13,33 +13,51 @@ packages/shared-core/src
 ├── logger.ts                  ConsoleLogger (text|json), redactor hook, child context, silentLogger
 ├── errors.ts                  RedBankError hierarchy with stable codes (LLM_OUTPUT_INVALID, APPROVAL_DENIED, …)
 ├── config.ts                  loadConfig(): Zod-validated environment → RuntimeConfig; mockConfig()
-├── ports/                     llm, embeddings, cache, approval (+ wire schemas), events (Topics catalogue), intents,
-│                              activities (ActivityResult, ActivityExecutor, registry, local/composite executors), notifications
+├── ports/                     llm (tiers guard|slm|llm|vision|cloud, content parts, priorities), embeddings, cache, approval
+│                              (+ wire schemas), events (Topics catalogue, dead letters), intents (+ attachments), activities
+│                              (ActivityResult, ActivityExecutor, registry, local/composite executors), notifications,
+│                              regulatory (RegulatoryCorpus), git (GitProvider, PullRequestSpec)
 ├── adapters/
-│   ├── llm/                   scripted_llm (fixtures + failure scripts), openai_compatible (vLLM over fetch)
+│   ├── llm/                   scripted_llm (fixtures + failure scripts), openai_compatible (vLLM/SGLang engine profiles,
+│   │                          circuit breaker, cached_tokens), tiered_provider (local tiers → engine, cloud tier fenced)
 │   ├── embeddings/            hashing_embeddings (offline), openai_compatible_embeddings
-│   ├── cache/                 in_memory_cache_store, pgvector_cache_store (SqlExecutor injection, freeze check)
+│   ├── cache/                 in_memory_cache_store, pgvector_cache_store (SqlExecutor, freeze check)
+│   ├── sql/                   pg_executor (optional `pg` driver, pool), migrations (checksum-tracked runner)
+│   ├── regulatory/            in_memory_corpus (seeded rule set), pgvector_corpus
+│   ├── git/                   simulated_provider, github_provider (Git Data + Pulls API, idempotent)
 │   ├── approval/              pending_approvals (registry), auto_approve, registry_gateway, slack (+ signatures)
 │   ├── notifications/         log_notifier, slack_notifier (ask without waiting: durable workflows)
-│   └── events/                in_memory_bus, kafka_rest_bus (Kafka REST proxy)
+│   └── events/                in_memory_bus, kafka_rest_bus (Kafka REST proxy); failing handlers → redbank.deadletter
 ├── cognitive/
-│   ├── cognitive_client.ts    askJson / askSlm / askLlm — the Deterministic Sandwich "meat"; cache: true | 'exact' | false
+│   ├── cognitive_client.ts    askJson / askSlm / askLlm / askVision — cache → prefill + context → contract → grounding →
+│   │                          self-healing → cascade (escalateTo); cache: true | 'exact' | false
+│   ├── grounding.ts           vocabularyGrounding, semanticVocabularyGrounding, citationGrounding, numericBounds, consistency
 │   ├── semantic_cache.ts      namespace hashing, exact + similarity lookup (exactOnly), remember()
 │   ├── cost_ledger.ts         per-call pricing, totals by agent/tier, cache savings, Prometheus counters
-│   ├── hitl_manager.ts        risk policy + ApprovalGateway + decision events
-│   └── prompting.ts           JSON-schema system prompt, error amendment, JSON extraction, Zod issue summaries
+│   ├── hitl_manager.ts        risk policy (humanRequiredFrom) + ApprovalGateway + decision events
+│   └── prompting.ts           prefill-first system prompt (+ request context last), error amendment, JSON extraction
+├── knowledge/
+│   ├── ubiquitous_language.ts GlossaryTerm, catalogue vocabulary per domain, InMemoryUbiquitousLanguage, merge rules
+│   ├── sql_language.ts        SqlUbiquitousLanguage (domain_glossary)
+│   ├── skills.ts              SKILL_CATALOGUE: learning and analysis skills per domain, renderSkills
+│   ├── prefill.ts             buildDomainPrefill(): domain frame → language → skills; extraction/analysis contracts
+│   ├── vocabulary_index.ts    VocabularyIndex port, hybrid search (lexical IDF-weighted + cosine, RRF / weighted), in-memory adapter
+│   ├── pgvector_vocabulary_index.ts  domain_vocabulary_embeddings (HNSW cosine), incremental upsert
+│   └── prompt_matching.ts     VocabularyMatcher: matchPrompt (relevant-vocabulary block), canonical (nearest term)
 ├── http/
-│   ├── server.ts              JsonRouter, createJsonServer (bounded bodies, Zod bodies, error mapping, /metrics)
-│   ├── client.ts              JsonHttpClient (retries, typed responses, RemoteCallError)
+│   ├── server.ts              JsonRouter (list), createJsonServer (bounded bodies, Zod bodies, error mapping + headers, /metrics)
+│   ├── client.ts              JsonHttpClient (retries, typed responses, RemoteCallError with {message} bodies)
+│   ├── rate_limit.ts          TokenBucketRateLimiter (LRU-bounded buckets), RateLimitedError (429 + Retry-After)
 │   ├── service_auth.ts        ServiceAuth (constant-time bearer token), resolveServiceToken
-│   ├── activity_server.ts     createActivityServer(): POST /v1/activities/:name for a worker
-│   ├── activity_client.ts     HttpActivityInvoker (namespace → worker URL), parseAgentEndpoints
-│   └── errors.ts              HttpError, PayloadTooLargeError, RemoteCallError
+│   ├── activity_server.ts     createActivityServer(): POST /v1/activities/:name for a worker (+ extra routes)
+│   ├── activity_client.ts     HttpActivityInvoker (namespace → worker URL), parseAgentEndpoints, retryability mapping
+│   └── errors.ts              HttpError (+ headers), PayloadTooLargeError, RemoteCallError
 ├── schema/                    json_schema.ts (Zod → JSON Schema subset), domain.ts (shared contracts), domains.ts (domain catalogue)
 ├── metrics.ts                 dependency-free Prometheus registry (counters, gauges, histograms)
 ├── util/file_map.ts           writeFileMap(): safe writer for generated file sets
-├── runtime.ts                 createRuntime(): composition root per mode
-├── bootstrap.ts               bootstrapAgent(): config → runtime → main | serve activities → audit event → FinOps summary
+├── cli/migrate.ts             npm run db:migrate
+├── runtime.ts                 createRuntime(): composition root per mode (language, vocabulary, regulatory, tiered provider)
+├── bootstrap.ts               bootstrapAgent(): config → pool → runtime → main | serve (activities, routes, background) → audit → FinOps
 └── index.ts                   public API
 
 packages/security-lib/src
@@ -52,10 +70,11 @@ packages/security-lib/src
 
 apps/<agent>/src               schemas.ts · agent.ts · activities.ts · fixtures.ts · main.ts · index.ts · <business rules>.ts · *.test.ts
 apps/domain-agent/src          schemas.ts (ServiceRequest/Design/Blueprint) · policy.ts · generator.ts · agent.ts · activities.ts · fixtures.ts · main.ts
-apps/agent-gateway/src         server.ts (routes), ports.ts, orchestrator_client.ts, approval_sinks.ts, dispatcher.ts (in-memory), main.ts
+apps/agent-gateway/src         server.ts (routes, rate limit, attachments), openapi.ts, ports.ts, orchestrator_client.ts, approval_sinks.ts, dispatcher.ts, main.ts
 apps/temporal-orchestrator/src workflow.ts (model), state_store.ts, runtime.ts, server.ts (API), main.ts,
                                workflows/{local_activities, provision_sovereign_ledger, develop_domain_microservice, develop_estate}.ts
-tools/e2e/src                  fleet.test.ts — gateway + orchestrator + 12 workers over real sockets
+tools/e2e/src                  fleet.test.ts — gateway + orchestrator + 12 workers over real sockets;
+                               fitness.test.ts — architecture fitness functions (the ADRs' Governance lines)
 ```
 
 Dependency direction: apps → security-lib → shared-core → (zod, node built-ins). No package depends on an
@@ -67,53 +86,75 @@ app; shared-core has no dependency on security-lib (the logger's redactor is inj
 
 | Port | Mock mode | Live mode |
 | :-- | :-- | :-- |
-| `LlmProvider` | `ScriptedLlmProvider(mockRules)` | `OpenAiCompatibleLlmProvider` |
+| `LlmProvider` | `ScriptedLlmProvider(mockRules)` (serves the `cloud` tier from rules too) | `OpenAiCompatibleLlmProvider` with the `INFERENCE_ENGINE` profile; wrapped in `TieredLlmProvider` with an external `cloud` provider when `CLOUD_LLM_ALLOWED=true` (a redactor is mandatory) |
 | `EmbeddingProvider` | `HashingEmbeddingProvider(256)` | `OpenAiCompatibleEmbeddingProvider` if `VLLM_MODEL_EMBEDDING`, else hashing |
-| `SemanticCacheStore` | `InMemoryCacheStore` | `PgVectorCacheStore` if `DATABASE_URL` and `options.sqlExecutor`, else in-memory |
+| `SemanticCacheStore` | `InMemoryCacheStore` | `PgVectorCacheStore` when `DATABASE_URL` (pool opened by the bootstrap), else in-memory |
+| `UbiquitousLanguage` | `InMemoryUbiquitousLanguage` (catalogue) | `SqlUbiquitousLanguage` when `DATABASE_URL`, else in-memory |
+| `VocabularyIndex` | `InMemoryVocabularyIndex` | `PgVectorVocabularyIndex` when `DATABASE_URL`, else in-memory |
+| `RegulatoryCorpus` | `InMemoryRegulatoryCorpus` (seeded) | `PgVectorRegulatoryCorpus` when `DATABASE_URL`, else in-memory |
 | `ApprovalGateway` | `AutoApproveGateway` | `SlackApprovalGateway` if `SLACK_WEBHOOK_URL`, else `RegistryApprovalGateway` |
 | `ApprovalNotifier` | `LogApprovalNotifier` | `SlackApprovalNotifier` if `SLACK_WEBHOOK_URL`, else log |
 | `EventBus` | `InMemoryEventBus` | `KafkaRestEventBus` if `KAFKA_REST_URL`, else in-memory (warning) |
 | service token | development token (warning) | `INTERNAL_SERVICE_TOKEN` (required) |
 
 The returned `Runtime` exposes `cognitive`, `cache`, `costs`, `hitl`, `approvals` (the pending registry),
-`notifier`, `events`, `serviceToken`, `sql`, `fetchImpl`, `logger`, `describe()` and `close()`.
+`notifier`, `events`, `language`, `vocabulary` (a `VocabularyMatcher` over the language and the index),
+`regulatory`, `serviceToken`, `sql`, `fetchImpl`, `logger`, `describe()` and `close()`.
 `createSecurityRuntime(runtime)` (security-lib) adds the prompt guard (heuristics; plus the classifier in
 live mode), the kill switch (simulated adapters in mock mode; in live mode `IstioIdentityRevoker` and
 `KubernetesWorkloadController` when `KUBERNETES_*` are set, `KafkaRestAdminSeverer` when `KAFKA_CLUSTER_ID`
 is set, `PgVectorMemoryFreezer` when a `SqlExecutor` was injected, unconfigured placeholders otherwise) and
 the DPoP replay cache. `bootstrapAgent()` wraps an agent's `main` with configuration loading, runtime
 creation, the `agent.run.completed` audit event, the FinOps summary line and the process exit code; with
-`activities` and `AGENT_MODE=serve` it serves the activities (`createActivityServer`) until SIGTERM instead.
+`activities` and `AGENT_MODE=serve` it serves the activities (`createActivityServer`) until SIGTERM instead,
+plus any extra `routes` (Agent 1's Jira webhook) and `background` consumers (Agent 5's CDC subscription). In
+live mode with `DATABASE_URL` it opens the pool (`createSqlExecutor`, optional `pg`) before the runtime and
+closes it afterwards; process-level failure handlers turn an unhandled error into a FAILED run and stop a
+serving worker.
 
 ## 3. The cognitive loop: `CognitiveClient.askJson()`
 
 ```ts
 const result = await runtime.cognitive.askLlm(prompt, {
-    schema: ComplianceVerdictSchema,        // z.ZodType — the contract
-    schemaName: 'ComplianceVerdict',        // part of the cache namespace and the logs
-    instructions: 'You are a payments compliance officer.',
+    schema: ServiceDesignSchema,            // z.ZodType — the contract
+    schemaName: 'ServiceDesign',            // part of the cache namespace and the logs
+    prefill,                                // stable domain prefix: ubiquitous language + skills (prefix caching)
+    context: matched.rendered,              // request-specific: the vocabulary matched to this request (placed last)
+    instructions: 'You are a senior domain engineer …',
+    priority: 'batch',                      // scheduling hint for engines that support one
+    cache: 'exact',                         // control decision: identical prompts only (ADR 0010)
+    grounding: { checks: [semanticVocabularyGrounding(…), citationGrounding(…)], onFailure: 'report' },
+    escalateTo: 'cloud',                    // default when CLOUD_LLM_ALLOWED; `false` keeps the call local
     maxRetries: 3                           // default LLM_MAX_RETRIES
 });
-// result: { data, tier, model, attempts, cached, similarity?, costUsd, usage, rawText }
+// result: { data, tier, model, attempts, cached, similarity?, costUsd, usage, rawText, grounding?, escalated? }
 ```
 
 1. **Cache lookup** in namespace `${agentId}:${schemaName}:${tier}:${contractHash}` — the contract hash covers
-   the JSON Schema and the instructions, so any change to either is a new intent space (skipped with
-   `cache: false`). A hit is re-validated with `schema.safeParse`; a stale hit is evicted and the call proceeds
-   as a miss *for the current prompt* (its own hash and embedding). A failing cache store logs a warning and
-   counts as a miss; inference never depends on the cache being up.
-2. **Conversation** = system prompt (task rules + the JSON Schema produced by `zodToJsonSchema(schema)`) +
-   user prompt. `responseFormat` is `json_schema` when `VLLM_STRUCTURED_OUTPUT=json_schema`, otherwise
-   `json_object`; the adapter degrades gracefully.
-3. **Attempt loop** (`attempts < maxRetries`): `provider.complete()` → `CostLedger.record()` →
-   `extractJsonCandidate()` (strips fences / prose around the object) → `JSON.parse` → `schema.safeParse`.
-   * Parse or validation failure → `amendMessagesWithError()` appends the rejected output as an assistant turn
-     and the issues (`summariseZodError`, with literal-union and enum alternatives spelled out) as a user turn;
-     the loop continues.
+   the JSON Schema, the instructions and the prefill, so any change to them is a new intent space; the cache
+   text is the prompt plus digests of the attachments and the context (skipped with `cache: false`). A hit is
+   re-validated with `schema.safeParse` and re-grounded for the current prompt; a stale hit is evicted and the
+   call proceeds as a miss *for the current prompt* (its own hash and embedding). A failing cache store logs a
+   warning and counts as a miss; inference never depends on the cache being up.
+2. **Conversation** = system prompt (`buildJsonSystemPrompt`: prefill → task rules → the JSON Schema produced
+   by `zodToJsonSchema(schema)` → request context) + user prompt (text, or text + image parts for the `vision`
+   tier). `responseFormat` is `json_schema` when `VLLM_STRUCTURED_OUTPUT=json_schema`, otherwise
+   `json_object`; the engine profile decides the exact flags.
+3. **Attempt loop** over the cascade stages (primary tier × `maxRetries`, then the escalation tier ×
+   `escalationAttempts` when configured and served): `provider.complete()` → `CostLedger.record()` →
+   `extractJsonCandidate()` (strips fences / prose around the object) → `JSON.parse` → `schema.safeParse` →
+   `runGroundingChecks()`.
+   * Parse, validation or grounding failure → `amendMessagesWithError()` appends the rejected output as an
+     assistant turn and the issues (`summariseZodError`, grounding messages with the suggested canonical term)
+     as a user turn; the loop continues on the same tier while attempts remain, then on the next stage with
+     the whole history (`escalated: { from, to, reason }`, metric `inference_escalations_total`).
    * Retryable `LlmTransportError` → exponential backoff (100 ms · 2ⁿ, capped at 2 s) and retry; non-retryable
-     → rethrown.
-4. **Success** → `SemanticCache.remember()` (reusing the hash/embedding computed at lookup) → result.
-5. **Exhaustion** → `LlmOutputInvalidError { attempts, lastRawOutput, issues }`.
+     (circuit open, unsupported tier, refused cloud request) → rethrown.
+4. **Success** → `SemanticCache.remember()` (grounded answers only, reusing the hash/embedding computed at
+   lookup) → result with `grounding: { grounded: true, rejectedAttempts }`.
+5. **Exhaustion** → `LlmOutputInvalidError { attempts, lastRawOutput, issues }`; with
+   `grounding.onFailure: 'report'` the last validated answer is returned instead, flagged `grounded: false`
+   with its issues, for a human to decide (never cached).
 
 Sequence: ![Recovery loop](seq_recovery.svg)
 
@@ -124,9 +165,46 @@ Sequence: ![Recovery loop](seq_recovery.svg)
   `failFirst: { attempts, mode }` produces `malformed_json`, a `schema_violation` payload or a `transport_error`
   for the first N attempts, which is how the demos exercise the real recovery loop. Every request is recorded
   in `calls`, and the tests assert on the amended prompts.
-* `OpenAiCompatibleLlmProvider` posts `{ model, messages, temperature, max_tokens?, response_format? }` to
-  `${baseUrl}/chat/completions` with `AbortSignal.timeout`, maps non-2xx to `LlmTransportError` (retryable for
-  5xx/429), reads `choices[0].message.content` and `usage` (falling back to estimates, flagged `estimated`).
+* `OpenAiCompatibleLlmProvider` posts `{ model, messages, temperature, max_tokens?, response_format?, priority? }`
+  to `${baseUrl}/chat/completions` with `AbortSignal.timeout`, maps non-2xx to `LlmTransportError` (retryable
+  for 5xx/429), reads `choices[0].message.content` and `usage` (falling back to estimates, flagged `estimated`;
+  `prompt_tokens_details.cached_tokens` when the engine reports its prefix-cache hits). The engine profile
+  (`ENGINE_PROFILES[INFERENCE_ENGINE]`) shapes `response_format` and `priority` (ADR 0012); a circuit breaker
+  opens after `LLM_CIRCUIT_BREAKER_FAILURES` consecutive transport failures and fails fast for
+  `LLM_CIRCUIT_BREAKER_RESET_MS` (state in `circuitState`, metric `inference_circuit_events_total`).
+* `TieredLlmProvider` routes every local tier to the engine and the `cloud` tier to an external provider that
+  exists only when `CLOUD_LLM_ALLOWED=true`: text parts pass the redactor, image parts are refused, every
+  request is counted (`inference_cloud_requests_total`) and logged at warn level (ADR 0013).
+
+### 3.3 Grounding (`cognitive/grounding.ts`)
+
+Checks run after Zod validation and produce `GroundingIssue { check, path, message, term?, suggestion? }`:
+
+* `vocabularyGrounding({ vocabulary, select })` — every word of every selected identifier must be in the
+  vocabulary (the request's words plus the glossary's, both normalised once: lower-case, British/American
+  folding, light stemming) or be a generic token (`id`, `status`, `date`, …); a known compound (`emiratesId`)
+  is grounded as a whole.
+* `semanticVocabularyGrounding({ …, canonical })` — the same, then the vector index: an identifier with a
+  near neighbour above the canonical threshold gets `suggestion` and a message naming the term to use.
+* `citationGrounding({ select, resolve })` — references (rule ids, database names) must resolve.
+* `numericBounds({ select, min, max })` and `consistency(name, predicate)` for figures and cross-field rules.
+
+### 3.4 Knowledge (`knowledge/`)
+
+* **Ubiquitous language**: `GlossaryTerm { term, definition, domain, boundedContext?, kind, aliases, source,
+  confidence, learnedAt }`; sources rank `learned < catalogue < approved-design < human`, and `mergeTerm`
+  lets a higher-ranked source overwrite while aliases accumulate. `vocabularyOf(terms)` is the word set the
+  grounding check uses.
+* **Prefill**: `buildDomainPrefill({ profile, terms, skills, boundedContext })` renders the domain frame, the
+  glossary by kind and the skills — sorted, timestamp-free, so it is byte-identical across requests.
+* **Vocabulary index**: `termDocument(term)` is the embedded text; `search(domain, query, { k, threshold,
+  boundedContext, strategy, mode })` returns `VocabularyMatch { term, score, lexical, semantic, matchedBy }`.
+  Prompt mode: lexical = whole term/alias/phrase match (1) or IDF-weighted word coverage; fusion = RRF.
+  Identifier mode: lexical = Jaccard word overlap; fusion = 0.7 · semantic + 0.3 · lexical. `index()` embeds
+  only documents whose fingerprint changed and removes departed terms; the pgvector adapter upserts by
+  `(domain, term_key)` and takes candidates from `ORDER BY embedding <=> $query`.
+* **Matcher**: `VocabularyMatcher.matchPrompt()` (ensures the index, searches, renders the block) and
+  `canonical()` (identifier mode, k = 1, threshold 0.55).
 
 ### 3.2 Zod → JSON Schema
 
@@ -283,14 +361,19 @@ exposes a worker's handlers: `GET /healthz` lists them, `POST /v1/activities/:na
 
 | Route | Auth | Behaviour | Responses |
 | :-- | :-- | :-- | :-- |
-| `GET /healthz` · `GET /metrics` | none | Liveness and adapter summary; Prometheus exposition | 200 |
-| `POST /v1/intents` `{ intent, payload, subject? }` | `DPoP` header (always in live mode; mock mode may relax it with `GATEWAY_REQUIRE_DPOP=false`) | Verify proof (`htu = GATEWAY_PUBLIC_URL/v1/intents`) → key allow-list (`GATEWAY_ALLOWED_JKTS`, when set) → validate envelope → `promptGuard.inspect(payloadText)` → `dispatcher.dispatch()`; the `OrchestratorClient` starts the workflow named by `intent` with id `wf-<intentId>` and `payload` as input | 202 `{ intentId, workflowId, guard }` · 400 `INVALID_INTENT` / `MALFORMED_JSON` · 401 `DPOP_REQUIRED` / `DPOP_INVALID` · 403 `KEY_NOT_AUTHORIZED` / `PAYLOAD_REJECTED { category }` · 409 `NOT_ACCEPTED { detail }` (unknown workflow, invalid input, duplicate id) · 413 |
+| `GET /healthz` · `GET /metrics` · `GET /openapi.json` | none | Liveness and adapter summary; Prometheus exposition; the OpenAPI 3.1 document (`servers` = `GATEWAY_PUBLIC_URL`, security schemes `dpop` and `slackSignature`; start-up warns about any served route missing from it) | 200 |
+| `POST /v1/intents` `{ intent, payload, subject?, attachments? }` | `DPoP` header (always in live mode; mock mode may relax it with `GATEWAY_REQUIRE_DPOP=false`) | Verify proof (`htu = GATEWAY_PUBLIC_URL/v1/intents`) → key allow-list (`GATEWAY_ALLOWED_JKTS`, when set) → rate limit (`jkt:<thumbprint>`) → validate envelope → attachments: MIME allow-list, `GATEWAY_MAX_ATTACHMENTS`, decoded bytes ≤ `GATEWAY_MAX_ATTACHMENT_BYTES`, object payload required → `promptGuard.inspect()` on the payload text, every attachment description and every text attachment → `dispatcher.dispatch()`; the `OrchestratorClient` starts the workflow named by `intent` with id `wf-<intentId>` and `payload` (+ `attachments`) as input | 202 `{ intentId, workflowId, guard, attachments }` · 400 `INVALID_INTENT` / `INVALID_ATTACHMENT` / `MALFORMED_JSON` · 401 `DPOP_REQUIRED` / `DPOP_INVALID` · 403 `KEY_NOT_AUTHORIZED` / `PAYLOAD_REJECTED { category }` · 409 `NOT_ACCEPTED { detail }` (unknown workflow, invalid input, duplicate id) · 413 · 429 `RATE_LIMITED` (+ `Retry-After`) |
 | `GET /v1/workflows/:id` | DPoP (always) + allow-list | Public projection from the orchestrator: id, workflow, status, step counters, `awaiting`, halt reason, error, timestamps — never the step outputs | 200 · 401 · 403 · 404 `WORKFLOW_NOT_FOUND` |
 | `POST /v1/approvals/:requestId` | Slack signature **or** DPoP (always required, whatever the intent-side flag) | Authentication first, pending lookup second (no 401-vs-404 oracle). Slack: verify `X-Slack-Signature` + timestamp, parse interaction, request id must match → approver `slack:<user>`. Manual: DPoP proof bound to this URL from an allow-listed key (in live mode an empty allow-list disables manual approvals), body `{ approved, comment? }` → approver `jkt:<thumbprint>` — never taken from the body. Then `ApprovalSink.deliver(decision)`: the in-process registry first (agents running their own HITL), then the orchestrator by request id | 200 `{ requestId, approved, evidence, workflowId?, status? }` · 400 · 401 `SLACK_SIGNATURE_INVALID` / `DPOP_*` · 403 `MANUAL_APPROVAL_NOT_AUTHORIZED` · 404 `UNKNOWN_APPROVAL` · 409 `ALREADY_DECIDED` |
 
-Body limit 1 MB; all responses are JSON with `cache-control: no-store`. `main.ts` serves (`AGENT_MODE=serve`
-or live mode, where `ORCHESTRATOR_URL` is mandatory) or plays the self-demo (benign intent, injection,
-mis-bound proof, missing proof) and exits.
+Body limit 1 MB plus the configured attachment allowance; all responses are JSON with `cache-control:
+no-store` (the OpenAPI document is cacheable for five minutes). The rate limiter (`TokenBucketRateLimiter`,
+per replica, LRU-bounded to 10 000 buckets) charges authenticated requests to the proof key or the Slack
+channel and failed authentications to the source address (`GATEWAY_TRUST_PROXY` selects the first
+`X-Forwarded-For` hop), so floods of forged proofs are answered with 429 before any further signature check.
+`main.ts` serves (`AGENT_MODE=serve` or live mode, where `ORCHESTRATOR_URL` is mandatory) or plays the
+self-demo (benign intent, a diagram attachment, an injection in a text attachment, an injection in the
+payload, mis-bound proof, missing proof) and exits.
 
 ## 11. Orchestrator runtime and API (`apps/temporal-orchestrator`)
 
@@ -342,14 +425,20 @@ and `index.ts` is a side-effect-free barrel (the end-to-end suite composes the f
 
 * **IngestionAgent** (`agent1`): validate webhook → `Sanitizer.redact` (warns with findings) → `askLlm(DomainInference)`
   → `JamaConnector.syncJiraToJama` (through the `JamaApi` port; `NEEDS_REVIEW` below confidence 0.85) →
-  `generateTraceabilityMatrix` → `requirements.rtm.generated`.
-* **TopographerAgent** (`agent2`): sanitise → `askSlm(TopologyExtraction)` → `askLlm(TopologySplit)` →
-  `SchemaGenerator.generateForContext` (card schema for CDE contexts, account schema otherwise, none for
-  RETIRE) → `topology.split.proposed`.
+  `generateTraceabilityMatrix` → `requirements.rtm.generated`. In serve mode `registerJiraWebhook` adds
+  `POST /v1/webhooks/jira`: `X-Hub-Signature` (HMAC-SHA256 over the raw body with `JIRA_WEBHOOK_SECRET`;
+  503 in live mode until it is set), issue events only, ADF descriptions flattened to text, 202 with the RTM row.
+* **TopographerAgent** (`agent2`): sanitise → `askVision(DiagramReading)` per attached diagram → `askSlm(TopologyExtraction)`
+  grounded in the export and the diagram readings (vocabulary check) → `askLlm(TopologySplit)` grounded in the
+  extracted inventory (citation check) → `SchemaGenerator.generateForContext` (card schema for CDE contexts,
+  account schema otherwise, none for RETIRE) → `renderContextMap` (Mermaid: one subgraph per domain, CDE
+  contexts outlined, databases as cylinders) → `topology.split.proposed`.
 * **ScoperAgent** (`agent3`): validate → `TraGenerator.detectDeterministicViolations` (direct CDE query without
-  FAPI 2.0; missing mTLS) → `askLlm(ComplianceVerdict)` → `TraGenerator.generate` merges model and rule codes
-  (rule hits default to HIGH when the model said NONE) → halt + `compliance.tra.generated` → if severity ≥
-  `killSwitchFrom` (CRITICAL) and an origin identity is present, `KillSwitch.execute`.
+  FAPI 2.0; missing mTLS) → `RegulatoryCorpus.search` (the rules relevant to the design, into the prompt as
+  `references`) → `askLlm(ComplianceVerdict)` with citation grounding against the corpus → `TraGenerator.generate`
+  merges model and rule codes (rule hits default to HIGH when the model said NONE) → halt +
+  `compliance.tra.generated` → if severity ≥ `killSwitchFrom` (CRITICAL) and an origin identity is present,
+  `KillSwitch.execute`.
 * **GovernorAgent** (`agent4`): sanitise → `askLlm(BuildAssessment)` → `StrategicDecisionHelper.evaluateBuildVsBuy`
   (weights 0.30/0.20/0.25/0.25, `BUILD_CUSTOM` when build ≥ buy) → risk (CRITICAL ≥ 5× / HIGH ≥ 1× the
   `highRiskBuildCostUsd`, or a thin margin) → `HitlManager` → `APPROVED_FOR_GITOPS` / `REJECTED_BY_HUMAN` /
@@ -357,7 +446,8 @@ and `index.ts` is a side-effect-free barrel (the end-to-end suite composes the f
 * **DoraAgent** (`agent5`): validate CDC event → `askLlm(TechRadarAssessment)` → `DebtCalculator`
   (base complexity 5, +10 monolith, +5 out-of-band deployment; risk 0.2 → 1.0 with direct DB coupling; TDI =
   complexity × risk; HOLD on coupling or bypass, ASSESS for uncoupled monoliths) → epic through `IssueTracker`
-  (`JiraRestIssueTracker` in live mode when configured) when required → `techradar.assessed`.
+  (`JiraRestIssueTracker` in live mode when configured) when required → `techradar.assessed`. In serve mode
+  `subscribeToCdc` consumes `redbank.cmdb.cdc` in the background and assesses every change event.
 * **Agent 4 split**: `assess()` is the model-scored, code-decided part without the human step — the activity the
   orchestrator calls before its own durable CAB gate; `run()` keeps the in-process `HitlManager` path.
 * **Agent 3 as an activity**: `agent3.scanDesign` halts the workflow with the TRA summary (codes, risk id,
@@ -394,10 +484,16 @@ One codebase, one worker per domain (`REDBANK_DOMAIN`), activities `<domain>.des
   `tests/contract.test.ts`, `package.json` (ESM, NodeNext), `tsconfig.json`, `Dockerfile`, CI workflow,
   `deploy/k8s/{kustomization,deployment,security}.yaml` (STRICT mTLS, caller allow-list, default-deny egress),
   `scaffold.manifest.json` (sha256 per file, design fingerprint).
-* **Agent** (`agent.ts`): `design()` (mask PII → prompt with the domain profile → `askLlm(ServiceDesign,
-  cache: 'exact')` → policy → `service.designed`), `generate()` (validated blueprint → files + manifest),
-  `develop()` (both; writes `<outputDir>/<serviceName>/` when configured → `service.scaffolded`). Requests for
-  another domain are refused.
+* **Agent** (`agent.ts`): `design()` = learning skill (`askSlm(GlossaryExtraction)` grounded in the input;
+  accepted terms `learn()`ed into the language, scoped to the bounded context) → prefill from the language
+  and the analysis skills → analysis skill (`askLlm(BoundaryAnalysis)`, the context map) →
+  `vocabulary.matchPrompt()` (the terms this request is about, as `context`) → `askLlm(ServiceDesign, cache:
+  'exact', grounding: [semantic design vocabulary, dependency vocabulary], onFailure: 'report')` → policy →
+  `service.designed` (with `matchedTerms`, `grounding`); `generate(blueprint, { acceptedTerms, acceptedBy })`
+  (human-accepted terms enter the language as `human`, the approved design's aggregates, commands and events
+  as `approved-design`; validated blueprint → files + manifest, including `docs/BOUNDARIES.md` and
+  `docs/CONTEXT_MAP.mmd`), `develop()` (both; writes `<outputDir>/<serviceName>/` when configured →
+  `service.scaffolded`). Requests for another domain are refused.
 
 * `tsc -b` with project references (`tsconfig.json` at the root lists every workspace; each workspace
   references the packages it imports), `composite`/`declaration`/`sourceMap` on, `types: ["node"]`
@@ -410,5 +506,10 @@ One codebase, one worker per domain (`REDBANK_DOMAIN`), activities `<domain>.des
   `AGENT_ENDPOINTS` and `GENERATED_DIR` on its volume), five governance agents and seven domain agents (one
   `domain-<id>` service per `REDBANK_DOMAIN`); `--profile infra` adds pgvector with `data/migrations` applied.
 * `deploy/k8s`: Kustomize base (namespaces `gateway` / `orchestration` / `agents`, ConfigMap and Secret
-  templates, Deployments and Services, orchestrator PVC, Agent 3 kill-switch RBAC, Istio STRICT and caller
-  allow-lists, default-deny NetworkPolicies, Prometheus `PodMonitor`) with `mock` and `live` overlays.
+  templates, Deployments and Services, the orchestrator as a one-replica StatefulSet with its own volume,
+  Agent 3 kill-switch RBAC, Istio STRICT and caller
+  allow-lists, default-deny NetworkPolicies, Prometheus `PodMonitor`) with `mock` and `live` overlays; the
+  live overlay deletes the template Secrets (`$patch: delete`) and adds `ExternalSecret`s from AWS Secrets
+  Manager plus the live configuration (engine, embeddings, Git provider, rate limit, `CLOUD_LLM_ALLOWED=false`).
+* `deploy/argocd`: `AppProject` (repository, destinations, cluster-scoped kinds, roles) and two `Application`s
+  (mock: automated prune + self-heal from `master`; live: manual sync from a release tag).

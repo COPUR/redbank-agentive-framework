@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import {
+    ActivityExecutionError,
     CompositeActivityExecutor,
     InMemoryEventBus,
     LocalActivityExecutor,
@@ -15,7 +16,8 @@ import {
     type ApprovalDecision,
     type ApprovalRequest
 } from '@redbank/shared-core';
-import { DurableWorkflowRuntime } from './runtime';
+import { DurableWorkflowRuntime, isRetryable } from './runtime';
+import type { WorkflowDefinition } from './workflow';
 import { FileStateStore, InMemoryStateStore } from './state_store';
 import { buildLldSubmission, createDemoActivities, demoIntent, demoViolationIntent, ProvisionSovereignLedger, type BuildVsBuyOutcome } from './workflows/provision_sovereign_ledger';
 
@@ -309,5 +311,77 @@ describe('FileStateStore', () => {
         assert.equal((await store.load('wf-a'))?.workflowId, 'wf-a');
         assert.equal(await store.load('wf-b'), null);
         await rm(dir, { recursive: true, force: true });
+    });
+});
+
+describe('DurableWorkflowRuntime retry policy', () => {
+    const flaky: WorkflowDefinition = {
+        name: 'Flaky',
+        version: 1,
+        steps: [{ name: 'call', activity: 'worker.call', retry: { maxAttempts: 3, initialDelayMs: 10, backoffFactor: 2 } }, { name: 'done', activity: 'worker.done' }]
+    };
+
+    it('retries retryable activity failures with backoff and records every attempt', async () => {
+        let calls = 0;
+        const delays: number[] = [];
+        const runtime = new DurableWorkflowRuntime({
+            store: new InMemoryStateStore(),
+            logger: silentLogger,
+            sleep: async (ms) => void delays.push(ms),
+            activities: {
+                'worker.call': async () => {
+                    calls += 1;
+                    if (calls < 3) throw new ActivityExecutionError('worker.call', `worker unavailable (${calls})`, { retryable: true, status: 503 });
+                    return { ok: true };
+                },
+                'worker.done': async () => ({ done: true })
+            }
+        }).register(flaky);
+
+        const state = await runtime.start('Flaky', {}, 'wf-flaky-1');
+        assert.equal(state.status, 'COMPLETED');
+        assert.equal(calls, 3);
+        assert.deepEqual(delays, [10, 20]);
+        assert.deepEqual(
+            state.history.filter((entry) => entry.event === 'step-retried').map((entry) => entry.detail),
+            ['attempt 1/3 failed: worker unavailable (1)', 'attempt 2/3 failed: worker unavailable (2)']
+        );
+    });
+
+    it('fails at once on final errors and after the last attempt on persistent ones', async () => {
+        let calls = 0;
+        const runtime = new DurableWorkflowRuntime({
+            store: new InMemoryStateStore(),
+            logger: silentLogger,
+            sleep: async () => undefined,
+            defaultRetry: { maxAttempts: 4, initialDelayMs: 1 },
+            activities: {
+                'worker.call': async (ctx) => {
+                    calls += 1;
+                    const mode = (ctx.input as { mode: string }).mode;
+                    if (mode === 'invalid') throw new ActivityExecutionError('worker.call', 'input rejected [ACTIVITY_INPUT_INVALID]', { retryable: false, status: 422 });
+                    throw new ActivityExecutionError('worker.call', 'worker down', { retryable: true, status: 503 });
+                },
+                'worker.done': async () => ({ done: true })
+            }
+        }).register({ ...flaky, steps: flaky.steps.map((step) => ({ ...step, retry: undefined })) });
+
+        const invalid = await runtime.start('Flaky', { mode: 'invalid' }, 'wf-flaky-2');
+        assert.equal(invalid.status, 'FAILED');
+        assert.equal(calls, 1, 'a 422 is never retried');
+        assert.match(invalid.error ?? '', /input rejected/);
+
+        calls = 0;
+        const down = await runtime.start('Flaky', { mode: 'down' }, 'wf-flaky-3');
+        assert.equal(down.status, 'FAILED');
+        assert.equal(calls, 4, 'the default policy applies when the step has none');
+        assert.equal(down.history.filter((entry) => entry.event === 'step-retried').length, 3);
+    });
+
+    it('classifies errors', () => {
+        assert.equal(isRetryable(new ActivityExecutionError('a', 'x', { retryable: true })), true);
+        assert.equal(isRetryable(new ActivityExecutionError('a', 'x', { retryable: false })), false);
+        assert.equal(isRetryable(new WorkflowInputError('bad input')), false);
+        assert.equal(isRetryable(new Error('socket hang up')), true);
     });
 });

@@ -13,7 +13,8 @@ bootstrapAgent({ agentId: 'agent3-scoper', mockRules, redactor: Sanitizer.maskPi
         tra: new TraGenerator(runtime.logger),
         killSwitch: security.killSwitch,
         events: runtime.events,
-        logger: runtime.logger
+        logger: runtime.logger,
+        corpus: runtime.regulatory
     });
 
     const compliant = await agent.run(compliantSubmission);

@@ -1,5 +1,14 @@
 import type { ScriptedRule } from '@redbank/shared-core';
 import type { TopographyInput } from './agent';
+import type { DiagramAttachment } from './schemas';
+
+/** A 1×1 PNG standing in for an architecture diagram: the scripted vision tier answers from the rule, real tiers would read the pixels. */
+export const demoDiagram: DiagramAttachment = {
+    name: 'retail-core-context-diagram.png',
+    mimeType: 'image/png',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    description: 'Current-state context diagram of the retail core: monolith, mobile channel, nightly reconciliation batch.'
+};
 
 export const demoInput: TopographyInput = {
     estateName: 'Retail Core (AE)',
@@ -11,6 +20,27 @@ export const demoInput: TopographyInput = {
 };
 
 export const mockRules: ScriptedRule[] = [
+    {
+        name: 'diagram-reading',
+        tier: 'vision',
+        when: 'Architecture diagram',
+        respond: {
+            systems: [
+                { name: 'Monolithic Core Banking', kind: 'monolith' },
+                { name: 'Mobile Channel', kind: 'channel' },
+                { name: 'Nightly Reconciliation', kind: 'batch' }
+            ],
+            dataStores: [
+                { name: 'ORA-CORE-01', engine: 'Oracle', holdsCardholderData: true },
+                { name: 'PG-CHANNEL-02', engine: 'PostgreSQL', holdsCardholderData: false }
+            ],
+            flows: [
+                { from: 'Mobile Channel', to: 'Monolithic Core Banking', label: 'balance & card enquiries' },
+                { from: 'Nightly Reconciliation', to: 'ORA-CORE-01', label: 'batch read' }
+            ],
+            notes: ['Legend: red border = cardholder data environment']
+        }
+    },
     {
         name: 'topology-extraction',
         tier: 'slm',

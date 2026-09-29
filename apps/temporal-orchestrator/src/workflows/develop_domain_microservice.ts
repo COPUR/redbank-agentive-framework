@@ -1,18 +1,23 @@
 import { z } from 'zod';
 import { DomainIdSchema, type RiskLevel } from '@redbank/shared-core';
 import type { WorkflowDefinition } from '../workflow';
-import type { ApprovalGateInput } from './local_activities';
+import type { ApprovalGateInput, GroundingReviewInput } from './local_activities';
 
 /**
- * Intent workflow: Develop_Domain_Microservice (v1).
+ * Intent workflow: Develop_Domain_Microservice (v2).
  *
- *   1. designService     <domain>.designService    the domain agent proposes a design; the domain policy repairs it
- *   2. scanDesign        agent3.scanDesign         regulatory scan of the blueprint (violations HALT)
- *   3. requestApproval   hitl.requestApproval      CAB gate (suspends from HIGH risk; CDE scaffolds are CRITICAL)
- *   4. generateService   <domain>.generateService  deterministic scaffold from the approved blueprint
- *   5. publishScaffold   gitops.publishScaffold    hand the scaffold to source control (PR), optionally write it
+ *   1. designService     <domain>.designService    learning skill, boundary analysis, then the model proposes a
+ *                                                  design in the domain language; the domain policy repairs it
+ *   2. reviewDesign      hitl.reviewGrounding      terms the design uses outside the requirement and the language
+ *                                                  wait for a human (approve = learn them, deny = reject); grounded
+ *                                                  designs pass straight through
+ *   3. scanDesign        agent3.scanDesign         regulatory scan of the blueprint (violations HALT)
+ *   4. requestApproval   hitl.requestApproval      CAB gate (suspends from HIGH risk; CDE scaffolds are CRITICAL)
+ *   5. generateService   <domain>.generateService  deterministic scaffold from the approved blueprint; accepted terms
+ *                                                  and the design's own names enter the domain language
+ *   6. publishScaffold   gitops.publishScaffold    hand the scaffold to source control (PR), optionally write it
  *
- * The activity of steps 1 and 4 is chosen at run time from the requested domain,
+ * The activity of steps 1 and 5 is chosen at run time from the requested domain,
  * so one definition serves every domain agent.
  */
 export const DevelopDomainMicroserviceInputSchema = z.object({
@@ -37,6 +42,9 @@ export type DevelopDomainMicroserviceInput = z.infer<typeof DevelopDomainMicrose
 
 /** Shape of `<domain>.designService`'s output as consumed by the later steps. */
 export interface DesignOutcome {
+    /** Terms the grounding check flagged (empty when the design is grounded). */
+    ungroundedTerms?: string[];
+    grounding?: { grounded: boolean; issues: Array<{ path: string; message: string; term?: string }> };
     blueprint: {
         domain: string;
         boundedContext: string;
@@ -61,7 +69,7 @@ export interface DesignOutcome {
 
 export const DevelopDomainMicroservice: WorkflowDefinition = {
     name: 'Develop_Domain_Microservice',
-    version: 1,
+    version: 2,
     inputSchema: DevelopDomainMicroserviceInputSchema,
     steps: [
         {
@@ -70,6 +78,21 @@ export const DevelopDomainMicroservice: WorkflowDefinition = {
             input: (input) => {
                 const { requestedBy: _requestedBy, ...request } = input as DevelopDomainMicroserviceInput;
                 return request;
+            }
+        },
+        {
+            name: 'reviewDesign',
+            activity: 'hitl.reviewGrounding',
+            input: (input, outputs): GroundingReviewInput => {
+                const design = outputs.designService as DesignOutcome;
+                return {
+                    serviceName: design.blueprint.design.serviceName,
+                    domain: design.blueprint.domain,
+                    boundedContext: design.blueprint.boundedContext,
+                    ungroundedTerms: design.ungroundedTerms ?? [],
+                    issues: design.grounding?.issues,
+                    requestedBy: (input as DevelopDomainMicroserviceInput).requestedBy
+                };
             }
         },
         {
@@ -98,7 +121,12 @@ export const DevelopDomainMicroservice: WorkflowDefinition = {
         {
             name: 'generateService',
             activity: (input) => `${(input as DevelopDomainMicroserviceInput).domain}.generateService`,
-            input: (_input, outputs) => ({ blueprint: (outputs.designService as DesignOutcome).blueprint })
+            input: (_input, outputs) => {
+                const design = outputs.designService as DesignOutcome;
+                const review = outputs.reviewDesign as { approval?: { approved: boolean; approver: string } } | undefined;
+                const accepted = review?.approval?.approved ? (design.ungroundedTerms ?? []) : [];
+                return { blueprint: design.blueprint, acceptedTerms: accepted, acceptedBy: accepted.length > 0 ? review?.approval?.approver : undefined };
+            }
         },
         {
             name: 'publishScaffold',
@@ -106,7 +134,7 @@ export const DevelopDomainMicroservice: WorkflowDefinition = {
             input: (_input, outputs) => {
                 const { blueprint } = outputs.designService as DesignOutcome;
                 const generated = outputs.generateService as { files: unknown[]; manifest: unknown };
-                return { serviceName: blueprint.design.serviceName, domain: blueprint.domain, fingerprint: blueprint.fingerprint, files: generated.files, manifest: generated.manifest };
+                return { serviceName: blueprint.design.serviceName, domain: blueprint.domain, boundedContext: blueprint.boundedContext, riskLevel: blueprint.riskLevel, fingerprint: blueprint.fingerprint, files: generated.files, manifest: generated.manifest };
             }
         }
     ]

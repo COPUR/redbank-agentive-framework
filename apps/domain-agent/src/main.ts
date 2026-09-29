@@ -35,9 +35,9 @@ bootstrapAgent(
         const domains: DomainId[] = serveDomain ? [serveDomain] : [...DOMAIN_IDS];
         const notes: string[] = [];
         for (const domain of domains) {
-            const agent = new DomainDeveloperAgent({ profile: domainProfile(domain), cognitive: runtime.cognitive, events: runtime.events, logger: runtime.logger, outputDir });
+            const agent = new DomainDeveloperAgent({ profile: domainProfile(domain), cognitive: runtime.cognitive, events: runtime.events, logger: runtime.logger, language: runtime.language, vocabulary: runtime.vocabulary, outputDir });
             const result = await agent.develop(demoRequest(domain));
-            notes.push(`${domain}: ${result.manifest.serviceName} (${result.blueprint.riskLevel}, ${result.blueprint.adjustments.length} adjustment(s), ${result.files.length} files → ${result.writtenTo})`);
+            notes.push(`${domain}: ${result.manifest.serviceName} (${result.blueprint.riskLevel}, ${result.blueprint.adjustments.length} adjustment(s), ${result.learned.added} term(s) learned, ${result.grounding?.grounded === false ? `${result.grounding.issues.length} ungrounded term(s)` : 'grounded'}, ${result.files.length} files → ${result.writtenTo})`);
         }
         return { outcome: 'SUCCESS', notes };
     }

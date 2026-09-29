@@ -8,14 +8,17 @@ export class HttpError extends Error {
     readonly detail?: string;
     /** Extra fields merged into the JSON error body (e.g. `category`). */
     readonly extra?: Record<string, unknown>;
+    /** Response headers that accompany the error (e.g. `retry-after`, `allow`). */
+    readonly headers?: Record<string, string>;
 
-    constructor(status: number, code: string, detail?: string, extra?: Record<string, unknown>) {
+    constructor(status: number, code: string, detail?: string, extra?: Record<string, unknown>, headers?: Record<string, string>) {
         super(detail ?? code);
         this.name = 'HttpError';
         this.status = status;
         this.code = code;
         this.detail = detail;
         this.extra = extra;
+        this.headers = headers;
     }
 
     toBody(): Record<string, unknown> {

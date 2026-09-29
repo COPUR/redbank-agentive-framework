@@ -2,6 +2,108 @@
 
 All notable changes to this repository. Versions follow the root `package.json`.
 
+## 2.3.0 — 2026-09-29
+
+2.2.0 made the fleet real between processes. 2.3.0 is the first *deployable* release: every gap that stood
+between the mock fleet and a live pilot is closed (database, corpus retrieval, SDLC ingress, pull requests,
+gateway hardening, delivery manifests), and the cognitive core gains hallucination detection, a vocabulary
+vector index, multimodal input, engine-aware inference and a local-first cascade.
+
+### Added
+
+* **Database access** (ADR 0011): `DATABASE_URL` opens a pool at start-up through the optional `pg` driver
+  (`createSqlExecutor`, `bootstrapAgent({ sqlFactory })`); `npm run db:migrate` applies `data/migrations`
+  with checksum tracking (`schema_migrations`) and seeds; migrations `004_domain_glossary.sql` and
+  `005_domain_vocabulary_embeddings.sql`.
+* **Regulatory corpus retrieval**: `RegulatoryCorpus` port (in-memory seeded with the PCI-DSS/CBUAE rules,
+  pgvector adapter); Agent 3 retrieves the relevant rules into the prompt and grounds the verdict's citations
+  against the corpus (`references`, `citations` in the TRA).
+* **SDLC ingress in serve mode**: Agent 1 receives Jira Cloud webhooks (`POST /v1/webhooks/jira`,
+  HMAC-SHA256 `X-Hub-Signature`, `JIRA_WEBHOOK_SECRET`, ADF descriptions flattened); Agent 5 subscribes to the
+  CMDB CDC topic in the background (`bootstrapAgent({ background })`, `routes` for extra HTTP routes).
+* **Git provider** (ADR 0011): `GitProvider` port with `SimulatedGitProvider` and `GitHubGitProvider` (Git
+  Data API: one commit per scaffold, idempotent branch and pull request); `gitops.publishScaffold` opens the
+  pull request (`GIT_PROVIDER`, `GIT_API_URL`, `GIT_TOKEN`, `GIT_REPOSITORY`, `GIT_BASE_BRANCH`,
+  `GIT_SCAFFOLD_PATH`) and keeps a copy in `GENERATED_DIR`.
+* **Gateway hardening**: `GET /openapi.json` (OpenAPI 3.1, DPoP and Slack security schemes, every route
+  documented and checked at start-up); token-bucket rate limiting per proof key, Slack channel or source
+  address (`GATEWAY_RATE_LIMIT_PER_MINUTE`, `GATEWAY_RATE_LIMIT_BURST`, `GATEWAY_TRUST_PROXY`; `429` with
+  `Retry-After`; `HttpError` carries response headers); intent **attachments** (images, text, JSON; MIME
+  allow-list, `GATEWAY_MAX_ATTACHMENTS`, `GATEWAY_MAX_ATTACHMENT_BYTES`; text and descriptions pass the
+  prompt firewall) forwarded inside the workflow input.
+* **Hallucination detection (grounding)**: checks after Zod validation — vocabulary, citations, numeric
+  bounds, consistency — feed the self-healing loop; `onFailure: 'report'` hands what persists to a human;
+  metrics `grounding_issues_total`, `grounding_outcomes_total`. Agent 2 grounds extraction in the export and
+  the split in the inventory; the domain agents ground designs in the request and the language.
+* **Ubiquitous language and skills**: per-domain glossary (catalogue, learned, approved-design and human
+  terms; in memory or `domain_glossary`), learning and analysis skills (`SKILL_CATALOGUE`), and a stable
+  prompt prefill (domain frame → language → skills) placed first for prefix caching; approved designs and
+  human-accepted terms feed the language back.
+* **Vocabulary vector index and prompt matching** (ADR 0013): every glossary term embedded
+  (`InMemoryVocabularyIndex`, `PgVectorVocabularyIndex` with HNSW); hybrid retrieval (distinctiveness-weighted
+  lexical matching fused with cosine similarity by reciprocal rank fusion; identifier mode for canonical
+  lookups); `VocabularyMatcher.matchPrompt` hands the model the terms a request is about
+  (`AskJsonOptions.context`, after the stable prefill); `semanticVocabularyGrounding` corrects near misses
+  with the nearest canonical term before a human is involved.
+* **HITL extensions**: `HITL_HUMAN_REQUIRED_FROM`; `hitl.reviewGrounding` (approve = terms enter the language,
+  deny = design rejected); `fleet.assignDomains` (unmapped bounded contexts assigned by a human with
+  `<context>=<domain>` pairs); `onDenied: 'continue'` steps.
+* **Error handling**: step retry policy with backoff in the durable runtime, `ActivityExecutionError`
+  retryability (4xx final), inference circuit breaker (`LLM_CIRCUIT_BREAKER_*`), dead-letter topic
+  (`redbank.deadletter`) for failing event handlers, process-level failure handlers (an unhandled error stops a
+  serving worker and marks the run FAILED).
+* **Multimodal I/O**: `vision` tier (`VLLM_MODEL_VISION`, `PRICE_PER_1K_VISION`), `askVision()`, image
+  content parts in messages; Agent 2 reads attached architecture diagrams before extraction and renders the
+  topology as a Mermaid context map; the domain scaffold carries `docs/BOUNDARIES.md` and
+  `docs/CONTEXT_MAP.mmd`.
+* **Inference engines** (ADR 0012): `INFERENCE_ENGINE` profiles (vLLM strict `json_schema` and priorities,
+  SGLang `json_schema`, generic), request `priority` (`interactive` / `batch`), prefix-cache-friendly prompt
+  layout, `cached_tokens` reported per call and as `inference_prompt_tokens_total{cached}`.
+* **Local-first cascade with optional cloud escalation** (ADR 0013, amends ADR 0002): `cloud` tier served by
+  `TieredLlmProvider` only when `CLOUD_LLM_ALLOWED=true` (`CLOUD_LLM_BASE_URL`, `CLOUD_LLM_API_KEY`,
+  `CLOUD_LLM_MODEL`, `PRICE_PER_1K_CLOUD`); `askJson()` escalates once with the correction history after the
+  local tier has spent its retries; redacted text only, images refused, `inference_escalations_total` and
+  `inference_cloud_requests_total`, `escalateTo: false` per call.
+* **Delivery**: ArgoCD `AppProject` and `Application`s (`deploy/argocd`, mock automated, live manual from a
+  release tag); the live overlay replaces the template Secrets with `ExternalSecret`s (AWS Secrets Manager,
+  `me-central-1`) and switches on the GitHub provider and the ingress-aware rate limit. The base manifests
+  follow the Kubernetes patterns: memory requests = limits, termination grace periods, the orchestrator as a
+  one-replica StatefulSet with its own volume (at most one process against the file store), a
+  PodDisruptionBudget and zone/node spread for the gateway.
+* **Governance as code**: architecture fitness functions in `tools/e2e/src/fitness.test.ts` (dependency
+  rule, single fenced cloud adapter with redaction and no images, cloud tier off by default, every gateway
+  route documented in OpenAPI, no live values in secret templates), named in each ADR's **Governance** line.
+* **Inference observability and routing**: `inference_request_duration_seconds{tier,engine,outcome}` histogram;
+  every request carries `x-redbank-prefix-key` (hash of its stable prefix) for cache-aware routing across
+  engine replicas.
+* **Tests**: 277 (from 188): git providers against a fake GitHub API, rate limiter, gateway OpenAPI and
+  attachments, grounding, vocabulary index and matcher, tiered provider and cascade, webhook and CDC
+  ingress, database wiring and process failure handling, Agent 2 vision and context map, domain agent
+  prompt matching and semantic grounding.
+* Documentation: ADRs 0011–0013 (0002 amended), configuration reference and `.env.example` for every new
+  variable, implementation status, HLD/LLD/codex/glossary, migrations and deployment READMEs.
+
+### Changed
+
+* `DATABASE_URL` no longer needs an application-provided `SqlExecutor` (the pool is opened by the bootstrap);
+  `createRuntime({ sqlExecutor })` remains for custom composition.
+* `ModelTier` gains `vision` and `cloud`; `OpenAiCompatibleLlmProvider` names itself
+  `openai-compatible/<engine>` and takes a partial model map (`supportsTier`).
+* `ChatMessage.content` may be content parts (text + images); use `messageText()` to read a message.
+* `gitops.publishScaffold` returns `pullRequest`, `pullRequestNumber`, `commitSha`, `provider`, `updated` and
+  `writtenTo`; the simulated provider writes branch trees as `<dir>/<branch>/` when used standalone.
+* The catalogue glossary keeps the hand-written spelling of a term when a profile field repeats it (`PAN`,
+  not `pan`).
+* `JsonHttpClient` reports `{ message }` error bodies (GitHub and most public APIs) in `RemoteCallError`.
+* `.github/workflows/ci.yml` runs on `master` and `main`; TypeScript pinned to `^6.0.2`; Dockerfiles copy
+  `tools/`.
+
+### Fixed
+
+* Double stemming in the vocabulary grounding check (`database` → `databa`) and the plural/`-ation`
+  normalisation order (`authorisations`).
+* `waitForSignal()` listener leak in demo mode; serve-mode shutdown now races the fatal handler.
+
 ## 2.2.0 — 2026-09-28
 
 2.1.0 made every mechanism real inside one process. 2.2.0 makes the fleet real *between* processes and adds

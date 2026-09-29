@@ -3,6 +3,7 @@ import { ConfigError } from '../errors';
 import type { Logger } from '../logger';
 import { ActivityCallResponseSchema, activityNamespace, type ActivityContext, type ActivityExecutor, type ActivityResult } from '../ports/activities';
 import { JsonHttpClient } from './client';
+import { ActivityExecutionError } from '../errors';
 import { RemoteCallError } from './errors';
 
 export interface HttpActivityInvokerOptions {
@@ -62,7 +63,13 @@ export class HttpActivityInvoker implements ActivityExecutor {
             return response.result;
         } catch (error) {
             if (error instanceof RemoteCallError) {
-                throw new Error(`${activityName} on ${namespace}: ${error.detail ?? error.message}${error.code ? ` [${error.code}]` : ''}`, { cause: error });
+                // 422 (input rejected by the worker) and 404 (activity not served) are final; 5xx, 429 and transport failures are retryable.
+                const final = error.status === 422 || error.status === 404 || error.status === 401 || error.status === 403;
+                throw new ActivityExecutionError(activityName, `${activityName} on ${namespace}: ${error.detail ?? error.message}${error.code ? ` [${error.code}]` : ''}`, {
+                    retryable: !final && error.retryable,
+                    status: error.status,
+                    cause: error
+                });
             }
             throw error;
         }

@@ -73,6 +73,11 @@ export class JsonRouter {
         return this;
     }
 
+    /** Registered routes, as `METHOD /path/:param` templates (for documentation and health output). */
+    list(): Array<{ method: string; path: string }> {
+        return this.routes.map((route) => ({ method: route.method, path: route.path }));
+    }
+
     match(method: string, pathname: string): { route: Route; params: Record<string, string> } | { allowed: string[] } | null {
         const allowed: string[] = [];
         for (const route of this.routes) {
@@ -169,7 +174,7 @@ export function createJsonServer(options: JsonServerOptions): Server {
             const httpError = toHttpError(error);
             status = httpError.status;
             if (httpError.status >= 500) log.error(`[${service}] ${req.method} ${req.url} failed: ${errorMessage(error)}`, { requestId });
-            sendJson(res, httpError.status, httpError.toBody());
+            sendJson(res, httpError.status, httpError.toBody(), httpError.headers);
             if (error instanceof PayloadTooLargeError) req.destroy();
         } finally {
             const ms = Date.now() - started;
@@ -197,6 +202,19 @@ export function closeServer(server: Server): Promise<void> {
 export function header(headers: IncomingHttpHeaders, name: string): string | undefined {
     const value = headers[name.toLowerCase()];
     return Array.isArray(value) ? value[0] : value;
+}
+
+/**
+ * The address a request came from: the socket's peer, or the first `X-Forwarded-For`
+ * hop when `trustProxy` is set (only behind an ingress that overwrites the header).
+ */
+export function remoteAddress(request: Pick<HttpRequestContext, 'headers' | 'raw'>, trustProxy = false): string {
+    if (trustProxy) {
+        const forwarded = header(request.headers, 'x-forwarded-for');
+        const first = forwarded?.split(',')[0]?.trim();
+        if (first) return first;
+    }
+    return request.raw.socket?.remoteAddress ?? 'unknown';
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown, extraHeaders: Record<string, string> = {}): void {

@@ -13,7 +13,7 @@
         <aside class="sidebar">
             <div class="brand">
                 <h1>REDBANK AI</h1>
-                <p class="subtitle">ENTERPRISE PORTAL · v2.2.0</p>
+                <p class="subtitle">ENTERPRISE PORTAL · v2.3.0</p>
             </div>
             <nav class="story-nav" id="storyNav">
                 <button class="nav-btn active" data-target="slide-motivation">
@@ -87,7 +87,7 @@
                 <div class="content-scroll">
                     <div class="prose-text">
                         <h3>Compute-Aware Routing (Model Cascading)</h3>
-                        <p>Waking up massive 70B parameter models for simple tasks is architectural malpractice. Our <code>CognitiveClient</code> routes extraction and classification to a small instruct model (SLM tier) and reserves the 70B model solely for architectural reasoning; a separate Llama Guard classifier serves the guard tier. Every call is priced per tier.</p>
+                        <p>Waking up massive 70B parameter models for simple tasks is architectural malpractice. Our <code>CognitiveClient</code> routes extraction and classification to a small instruct model (SLM tier), reserves the 70B model for architectural reasoning, reads attached architecture diagrams on a vision tier, and keeps a separate Llama Guard classifier for the guard tier. Inference is <strong>local first</strong>: an optional cloud tier is reached only when the local tiers cannot produce a grounded, valid answer — with redacted text, never with images, and every escalation metered. Prompts are laid out for the engine's prefix cache (the domain's stable vocabulary first), and every call is priced per tier.</p>
                         
                         <table class="data-table">
                             <thead>
@@ -107,6 +107,16 @@
                                     <td>LLaMA-3-70B (LLM)</td>
                                     <td>Architectural Reasoning</td>
                                     <td class="cost-heavy">$0.00040</td>
+                                </tr>
+                                <tr>
+                                    <td>LLaMA-3.2-11B-Vision</td>
+                                    <td>Architecture Diagrams, Screenshots</td>
+                                    <td class="cost-heavy">$0.00010</td>
+                                </tr>
+                                <tr>
+                                    <td>Cloud escalation (opt-in)</td>
+                                    <td>Only after the local tiers fail; redacted</td>
+                                    <td class="cost-heavy">$0.00300</td>
                                 </tr>
                                 <tr>
                                     <td>pgvector Cache</td>
@@ -156,6 +166,9 @@
                         
                         <h3>Automated Self-Healing Loops</h3>
                         <p>LLMs are inherently non-deterministic. If the model returns malformed JSON or violates its <code>Zod</code> contract, <code>CognitiveClient</code> rejects the answer, appends the rejected output and the exact validator issues to the conversation and retries autonomously, within a bounded budget. Every attempt is priced.</p>
+
+                        <h3>Hallucination Detection &amp; the Ubiquitous Language</h3>
+                        <p>A valid shape is not a true answer. Every design is <strong>grounded</strong>: each identifier must come from the requirement or the domain's ubiquitous language — a glossary per domain, seeded from the BIAN catalogue and grown by learning skills, approved designs and human review. The glossary is embedded in a vector index (pgvector), matched to every request so the model designs in the bank's own words, and consulted when a name is unknown: a near miss is corrected with its canonical term, a true unknown is put to a human. Nothing ungrounded is accepted silently, cached or scaffolded — and every generated service leaves as a pull request.</p>
                     </div>
                 </div>
             </div>

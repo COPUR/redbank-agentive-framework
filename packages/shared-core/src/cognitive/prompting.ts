@@ -8,15 +8,22 @@ import type { JsonSchema } from '../schema/json_schema';
  * asked for a JSON object that satisfies a published schema. Everything else
  * (side effects, business rules) is executed by deterministic code.
  */
-export function buildJsonSystemPrompt(schemaName: string, schema: JsonSchema, instructions?: string): string {
+export function buildJsonSystemPrompt(schemaName: string, schema: JsonSchema, instructions?: string, prefill?: string, context?: string): string {
     const preamble = [
         'You are a component inside a regulated core-banking engineering system.',
         instructions?.trim(),
         `Respond with exactly one JSON object named "${schemaName}" that conforms to the JSON Schema below.`,
         'Rules: output only the JSON object; no prose, no markdown fences, no comments, no trailing text.',
-        'Never invent card numbers, IBANs, emails or other personal data.'
+        'Never invent card numbers, IBANs, emails or other personal data.',
+        'Use only names, references and figures that appear in the request, in the domain knowledge above, or in the schema; do not invent them.'
     ].filter((line): line is string => Boolean(line));
-    return `${preamble.join('\n')}\n\nJSON Schema:\n${JSON.stringify(schema, null, 2)}`;
+    // The prefill is the stable, domain-wide prefix: it comes first so that prefix caching
+    // (vLLM automatic prefix caching, SGLang RadixAttention) reuses it across requests.
+    // Request-specific context (the vocabulary matched to this request) comes last, after
+    // the schema, so the shared prefix stays as long as possible.
+    const head = prefill?.trim() ? `${prefill.trim()}\n\n---\n\n` : '';
+    const tail = context?.trim() ? `\n\n---\n\n${context.trim()}` : '';
+    return `${head}${preamble.join('\n')}\n\nJSON Schema:\n${JSON.stringify(schema, null, 2)}${tail}`;
 }
 
 /**

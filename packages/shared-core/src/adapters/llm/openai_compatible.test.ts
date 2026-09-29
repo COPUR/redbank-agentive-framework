@@ -6,7 +6,7 @@ import { CognitiveClient } from '../../cognitive/cognitive_client';
 import { CostLedger } from '../../cognitive/cost_ledger';
 import { LlmTransportError } from '../../errors';
 import { silentLogger } from '../../logger';
-import { OpenAiCompatibleLlmProvider } from './openai_compatible';
+import { OpenAiCompatibleLlmProvider, type OpenAiCompatibleOptions } from './openai_compatible';
 
 interface Recorded {
     path: string;
@@ -62,14 +62,15 @@ describe('OpenAiCompatibleLlmProvider', () => {
         await fake.stop();
     });
 
-    function provider(structuredOutput: 'none' | 'json_object' | 'json_schema' = 'json_object') {
+    function provider(structuredOutput: 'none' | 'json_object' | 'json_schema' = 'json_object', extra: Partial<OpenAiCompatibleOptions> = {}) {
         return new OpenAiCompatibleLlmProvider({
             baseUrl,
             apiKey: 'test-key',
-            models: { guard: 'guard-8b', slm: 'small-8b', llm: 'big-70b' },
+            models: { guard: 'guard-8b', slm: 'small-8b', llm: 'big-70b', vision: 'vision-11b' },
             timeoutMs: 5_000,
             structuredOutput,
-            logger: silentLogger
+            logger: silentLogger,
+            ...extra
         });
     }
 
@@ -80,12 +81,13 @@ describe('OpenAiCompatibleLlmProvider', () => {
             tier: 'llm',
             messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'hello' }],
             responseFormat: { type: 'json_object' },
-            metadata: { agentId: 'a', purpose: 'p', attempt: 1 }
+            metadata: { agentId: 'a', purpose: 'p', attempt: 1, prefixKey: 'abc123def456' }
         });
 
         const request = fake.recorded.at(-1)!;
         assert.equal(request.path, '/v1/chat/completions');
         assert.equal(request.headers.authorization, 'Bearer test-key');
+        assert.equal(request.headers['x-redbank-prefix-key'], 'abc123def456', 'cache-aware routing hint travels as a header');
         assert.equal(request.body.model, 'big-70b');
         assert.deepEqual(request.body.response_format, { type: 'json_object' });
         assert.equal((request.body.messages as unknown[]).length, 2);
@@ -128,7 +130,7 @@ describe('OpenAiCompatibleLlmProvider', () => {
         const client = new CognitiveClient({
             agentId: 'agent3',
             provider: provider(),
-            costs: new CostLedger({ guard: 0.05, slm: 0.05, llm: 0.4 }),
+            costs: new CostLedger({ guard: 0.05, slm: 0.05, llm: 0.4, vision: 0.4, cloud: 3 }),
             logger: silentLogger
         });
 
@@ -146,5 +148,74 @@ describe('OpenAiCompatibleLlmProvider', () => {
         // Real usage numbers were used for FinOps, not estimates.
         assert.equal(result.usage.totalTokens, 300);
         assert.equal(result.usage.estimated, false);
+    });
+
+    it('applies the engine profile: vLLM carries a priority and strict schemas, SGLang neither', async () => {
+        const schema = { type: 'object', properties: {} };
+        const request = { tier: 'llm' as const, messages: [], priority: 'interactive' as const, responseFormat: { type: 'json_schema' as const, name: 'X', schema }, metadata: { agentId: 'a', purpose: 'p', attempt: 1 } };
+
+        fake.queue.push({ status: 200, body: completion('{}') });
+        const vllm = provider('json_schema', { engine: 'vllm' });
+        assert.equal(vllm.name, 'openai-compatible/vllm');
+        await vllm.complete(request);
+        assert.equal(fake.recorded.at(-1)!.body.priority, 0);
+        assert.deepEqual(fake.recorded.at(-1)!.body.response_format, { type: 'json_schema', json_schema: { name: 'X', schema, strict: true } });
+
+        fake.queue.push({ status: 200, body: completion('{}') });
+        await provider('json_schema', { engine: 'vllm' }).complete({ ...request, priority: 'batch' });
+        assert.equal(fake.recorded.at(-1)!.body.priority, 10);
+
+        fake.queue.push({ status: 200, body: completion('{}') });
+        const sglang = provider('json_schema', { engine: 'sglang' });
+        assert.equal(sglang.name, 'openai-compatible/sglang');
+        await sglang.complete(request);
+        assert.equal('priority' in fake.recorded.at(-1)!.body, false);
+        assert.deepEqual(fake.recorded.at(-1)!.body.response_format, { type: 'json_schema', json_schema: { name: 'X', schema } });
+    });
+
+    it('passes multimodal content parts through and reports prefix-cache hits', async () => {
+        fake.queue.push({ status: 200, body: completion('{"components":3}', { prompt_tokens: 900, completion_tokens: 12, total_tokens: 912, prompt_tokens_details: { cached_tokens: 700 } } as never) });
+        const result = await provider().complete({
+            tier: 'vision',
+            messages: [
+                { role: 'system', content: 'sys' },
+                { role: 'user', content: [{ type: 'text', text: 'What is on this diagram?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }] }
+            ],
+            metadata: { agentId: 'a', purpose: 'p', attempt: 1 }
+        });
+        const sent = fake.recorded.at(-1)!;
+        assert.equal(sent.body.model, 'vision-11b');
+        const user = (sent.body.messages as Array<{ content: unknown }>)[1];
+        assert.deepEqual(user.content, [{ type: 'text', text: 'What is on this diagram?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }]);
+        assert.equal(result.usage.cachedPromptTokens, 700);
+        assert.equal(result.usage.promptTokens, 900);
+    });
+
+    it('opens the circuit after consecutive failures, fails fast, and closes again after a healthy trial', async () => {
+        let now = 1_000_000;
+        const breaker = provider('json_object', { circuitBreaker: { failures: 2, resetMs: 5_000 }, now: () => now });
+        const request = { tier: 'llm' as const, messages: [], metadata: { agentId: 'a', purpose: 'p', attempt: 1 } };
+
+        fake.queue.push({ status: 503, body: {} }, { status: 503, body: {} });
+        await assert.rejects(breaker.complete(request), (error: unknown) => error instanceof LlmTransportError && error.retryable);
+        assert.equal(breaker.circuitState, 'closed');
+        await assert.rejects(breaker.complete(request), (error: unknown) => error instanceof LlmTransportError && error.retryable);
+        assert.equal(breaker.circuitState, 'open');
+
+        // Open: rejected locally, no request reaches the server, and the caller is told not to retry blindly.
+        const before = fake.recorded.length;
+        await assert.rejects(breaker.complete(request), (error: unknown) => error instanceof LlmTransportError && !error.retryable && /circuit is open/.test(error.message));
+        assert.equal(fake.recorded.length, before);
+
+        now += 5_000;
+        assert.equal(breaker.circuitState, 'half-open');
+        fake.queue.push({ status: 200, body: completion('{}') });
+        await breaker.complete(request);
+        assert.equal(breaker.circuitState, 'closed');
+
+        // A 4xx is the caller's fault and never trips the breaker.
+        fake.queue.push({ status: 400, body: {} }, { status: 400, body: {} }, { status: 400, body: {} });
+        for (let attempt = 0; attempt < 3; attempt += 1) await assert.rejects(breaker.complete(request));
+        assert.equal(breaker.circuitState, 'closed');
     });
 });

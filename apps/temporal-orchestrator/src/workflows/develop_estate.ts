@@ -1,14 +1,18 @@
 import { z } from 'zod';
+import { IntentAttachmentSchema } from '@redbank/shared-core';
 import type { WorkflowDefinition } from '../workflow';
-import type { TopologyOutcome } from './local_activities';
+import { imageAttachmentsOf, type TopologyOutcome } from './local_activities';
 
 /**
- * Intent workflow: Develop_Estate (v1) — "build the microservices for this estate".
+ * Intent workflow: Develop_Estate (v2) — "build the microservices for this estate".
  *
  *   1. proposeTopology    agent2.proposeTopology   bounded contexts (each tagged with its owning domain) + DDL
- *   2. developServices    fleet.developServices    one child Develop_Domain_Microservice per context, routed to
+ *   2. assignDomains      fleet.assignDomains      contexts without an owning domain are put to a human, who
+ *                                                  assigns them (`<context>=<domain>` in the comment) or leaves
+ *                                                  them out; a denial is an answer, not a veto
+ *   3. developServices    fleet.developServices    one child Develop_Domain_Microservice per context, routed to
  *                                                  the matching domain agent; SUSPENDS until every child finishes
- *   3. summariseServices  fleet.summariseServices  what was published, halted or failed
+ *   4. summariseServices  fleet.summariseServices  what was published, halted or failed
  *
  * Each child carries its own CAB gate, so a large estate produces one approval
  * per service rather than one blanket approval.
@@ -19,19 +23,30 @@ export const DevelopEstateInputSchema = z.object({
     cmdbExport: z.string().min(1).max(200_000),
     /** Requirements every generated service must satisfy (free text; PII is masked by the agents). */
     requirements: z.string().min(1).max(20_000),
-    requestedBy: z.string().max(200).optional()
+    requestedBy: z.string().max(200).optional(),
+    /** Multimodal inputs admitted by the gateway: architecture diagrams of the estate go to Agent 2's vision tier. */
+    attachments: z.array(IntentAttachmentSchema).max(32).optional()
 });
 export type DevelopEstateInput = z.infer<typeof DevelopEstateInputSchema>;
 
 export const DevelopEstate: WorkflowDefinition = {
     name: 'Develop_Estate',
-    version: 1,
+    version: 2,
     inputSchema: DevelopEstateInputSchema,
     steps: [
         {
             name: 'proposeTopology',
             activity: 'agent2.proposeTopology',
-            input: (input) => ({ estateName: (input as DevelopEstateInput).estate, cmdbExport: (input as DevelopEstateInput).cmdbExport })
+            input: (input) => {
+                const { estate, cmdbExport, attachments } = input as DevelopEstateInput;
+                return { estateName: estate, cmdbExport, diagrams: imageAttachmentsOf(attachments) };
+            }
+        },
+        {
+            name: 'assignDomains',
+            activity: 'fleet.assignDomains',
+            input: (input, outputs) => ({ topology: outputs.proposeTopology as TopologyOutcome, estate: (input as DevelopEstateInput).estate }),
+            onDenied: 'continue'
         },
         {
             name: 'developServices',

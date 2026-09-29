@@ -4,8 +4,11 @@ import { errorMessage } from '../../errors';
 import { JsonHttpClient } from '../../http/client';
 import { RemoteCallError } from '../../http/errors';
 import type { Logger } from '../../logger';
-import type { DomainEvent, EventBus, EventHandler, PublishOptions, SubscribeOptions } from '../../ports/events';
+import { metrics } from '../../metrics';
+import { deadLetter, type DomainEvent, type EventBus, type EventHandler, type PublishOptions, type SubscribeOptions } from '../../ports/events';
 import type { FetchLike } from '../llm/openai_compatible';
+
+const kafkaDeadLetters = metrics.counter('events_dead_lettered_total', 'Events whose handler failed and were dead-lettered', ['bus', 'topic']);
 
 export interface KafkaRestEventBusOptions {
     /** Kafka REST proxy (Confluent REST Proxy v2 API), e.g. https://kafka-rest.redbank.local */
@@ -106,7 +109,9 @@ export class KafkaRestEventBus implements EventBus {
                     try {
                         await subscription.handler(event);
                     } catch (error) {
-                        this.options.logger?.error(`[Kafka] Handler for '${subscription.topic}' failed`, { error });
+                        this.options.logger?.error(`[Kafka] Handler for '${subscription.topic}' failed; event ${event.id} dead-lettered`, { error });
+                        kafkaDeadLetters.inc({ bus: this.name, topic: subscription.topic });
+                        await deadLetter(this, event, error, this.options.producer);
                     }
                 }
             } catch (error) {

@@ -9,6 +9,7 @@ import type { Aggregate, Field, GeneratedFile, ScaffoldManifest, ServiceBlueprin
  *
  * Output (per service):
  *   README.md, docs/COMPLIANCE.md          what it is, which controls apply and why
+ *   docs/BOUNDARIES.md, docs/CONTEXT_MAP.mmd  the context map the design was framed with (when analysed)
  *   openapi.yaml, asyncapi.yaml            the contracts (REST commands/queries, Kafka events)
  *   db/migrations/0001_init.sql            PostgreSQL schema with protection columns and an outbox
  *   src/**                                 TypeScript skeleton: Zod domain types, node:http API, outbox publisher
@@ -30,6 +31,12 @@ export class ScaffoldGenerator {
         const files: GeneratedFile[] = [
             { path: 'README.md', content: readme(blueprint, profile) },
             { path: 'docs/COMPLIANCE.md', content: compliance(blueprint, profile) },
+            ...(blueprint.analysis
+                ? [
+                      { path: 'docs/BOUNDARIES.md', content: boundaries(blueprint) },
+                      { path: 'docs/CONTEXT_MAP.mmd', content: contextMap(blueprint) }
+                  ]
+                : []),
             { path: 'openapi.yaml', content: openapi(design, profile) },
             { path: 'asyncapi.yaml', content: asyncapi(design, profile) },
             { path: 'db/migrations/0001_init.sql', content: migration(design, profile) },
@@ -170,6 +177,64 @@ function compliance(blueprint: ServiceBlueprint, profile: DomainProfile): string
         '- `src/events/outbox.ts`: transactional outbox, so events and state never diverge (auditability).',
         ''
     ].join('\n');
+}
+
+/** The context map as reviewers read it: ownership, relationships, invariants, events, risks. */
+function boundaries(blueprint: ServiceBlueprint): string {
+    const analysis = blueprint.analysis!;
+    const relation = (entries: typeof analysis.upstream) => (entries.length > 0 ? entries.map((entry) => `| ${entry.context} | ${entry.relationship} | ${entry.purpose} |`) : ['| — | — | none |']);
+    return [
+        `# Bounded context: ${blueprint.boundedContext}`,
+        '',
+        `Service \`${blueprint.design.serviceName}\` (${blueprint.domain} domain). This document is the output of the analysis skills applied before the design;`,
+        'it is regenerated with the scaffold and reviewed with it.',
+        '',
+        '## Owns',
+        '',
+        ...analysis.owns.map((item) => `- ${item}`),
+        '',
+        '## Upstream (this context depends on)',
+        '',
+        '| Context | Relationship | Purpose |',
+        '| :-- | :-- | :-- |',
+        ...relation(analysis.upstream),
+        '',
+        '## Downstream (depend on this context)',
+        '',
+        '| Context | Relationship | Purpose |',
+        '| :-- | :-- | :-- |',
+        ...relation(analysis.downstream),
+        '',
+        '## Invariants (one aggregate transaction)',
+        '',
+        ...(analysis.invariants.length > 0 ? analysis.invariants.map((item) => `- ${item}`) : ['- none stated']),
+        '',
+        '## Integration events',
+        '',
+        ...(analysis.integrationEvents.length > 0 ? analysis.integrationEvents.map((item) => `- \`${item}\``) : ['- none']),
+        '',
+        '## Risks',
+        '',
+        ...(analysis.risks.length > 0 ? analysis.risks.map((item) => `- ${item}`) : ['- none stated']),
+        '',
+        'See `CONTEXT_MAP.mmd` for the diagram (Mermaid).',
+        ''
+    ].join('\n');
+}
+
+/** Diagram-as-code output: the context map as a Mermaid flowchart (renders on GitHub and in the portal). */
+function contextMap(blueprint: ServiceBlueprint): string {
+    const analysis = blueprint.analysis!;
+    const id = (name: string) => name.replace(/[^A-Za-z0-9]/g, '_').replace(/^(\d)/, '_$1') || 'ctx';
+    const self = id(blueprint.design.serviceName);
+    const label = (text: string) => text.replace(/["\[\]|]/g, ' ');
+    const lines = ['flowchart LR', `    ${self}["${label(blueprint.design.serviceName)}\n(${label(blueprint.boundedContext)})"]`];
+    for (const own of analysis.owns) lines.push(`    ${self} --- ${id(`own_${own}`)}[/"${label(own)}"/]`);
+    for (const entry of analysis.upstream) lines.push(`    ${id(`up_${entry.context}`)}["${label(entry.context)}"] -->|${label(entry.relationship)}| ${self}`);
+    for (const entry of analysis.downstream) lines.push(`    ${self} -->|${label(entry.relationship)}| ${id(`down_${entry.context}`)}["${label(entry.context)}"]`);
+    for (const event of analysis.integrationEvents) lines.push(`    ${self} -.->|event| ${id(`evt_${event}`)}(("${label(event)}"))`);
+    lines.push(`    classDef self fill:#b91c1c,color:#fff,stroke:#7f1d1d;`, `    class ${self} self;`);
+    return lines.join('\n') + '\n';
 }
 
 function controlFor(regulation: string, design: ServiceDesign): string {

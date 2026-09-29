@@ -1,5 +1,16 @@
-import type { Logger } from '@redbank/shared-core';
+import type { Logger, RegulatoryRule } from '@redbank/shared-core';
+import { citationOf } from '@redbank/shared-core';
 import type { ComplianceVerdict, LldSubmission, ViolationCode } from './schemas';
+
+/** A regulatory rule the report cites (retrieved from the corpus, never invented). */
+export interface TraReference {
+    citation: string;
+    regulator: string;
+    title: string;
+    sourceUrl?: string;
+    /** Violation code the rule is attached to, when the corpus maps it. */
+    violationCode?: string;
+}
 
 export interface TraReport {
     riskIdentifier: string;
@@ -10,6 +21,8 @@ export interface TraReport {
     remediation: string;
     severity: ComplianceVerdict['severity'];
     codes: ViolationCode[];
+    /** Corpus rules behind the codes plus the grounded citations of the verdict. */
+    references: TraReference[];
 }
 
 interface Rule {
@@ -83,7 +96,7 @@ export class TraGenerator {
         return codes;
     }
 
-    generate(submission: LldSubmission, verdict: ComplianceVerdict, extraCodes: ViolationCode[] = []): TraReport | null {
+    generate(submission: LldSubmission, verdict: ComplianceVerdict, extraCodes: ViolationCode[] = [], rules: RegulatoryRule[] = []): TraReport | null {
         const codes = Array.from(new Set([...verdict.flaggedViolations, ...extraCodes]));
         if (codes.length === 0) {
             this.logger.info(`LLD ${submission.lldId} passed compliance scanning.`);
@@ -100,7 +113,26 @@ export class TraGenerator {
             violation: codes.map((code) => RULES[code].violation).join(' '),
             remediation: codes.map((code) => `${RULES[code].riskIdentifier}: ${RULES[code].remediation}`).join(' '),
             severity: verdict.severity === 'NONE' ? 'HIGH' : verdict.severity,
-            codes
+            codes,
+            references: referencesFor(codes, verdict.citations ?? [], rules)
         };
     }
+}
+
+/** Rules attached to the flagged codes come first; grounded citations of the verdict follow (deduplicated). */
+export function referencesFor(codes: ViolationCode[], citations: string[], rules: RegulatoryRule[]): TraReference[] {
+    const references: TraReference[] = [];
+    const seen = new Set<string>();
+    const push = (rule: RegulatoryRule) => {
+        const citation = citationOf(rule);
+        if (seen.has(citation)) return;
+        seen.add(citation);
+        references.push({ citation, regulator: rule.regulator, title: rule.title, sourceUrl: rule.sourceUrl, violationCode: rule.violationCode });
+    };
+    for (const code of codes) for (const rule of rules) if (rule.violationCode === code) push(rule);
+    for (const cited of citations) {
+        const rule = rules.find((candidate) => citationOf(candidate).toLowerCase() === cited.trim().toLowerCase() || candidate.ruleRef.toLowerCase() === cited.trim().toLowerCase());
+        if (rule) push(rule);
+    }
+    return references;
 }

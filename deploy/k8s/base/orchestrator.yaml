@@ -1,7 +1,9 @@
-# The durable workflow runtime. One replica with a persistent volume for the
-# file-backed store (the target runtime is Temporal.io with its own persistence);
-# the compare-and-set on workflow revisions makes a second replica safe only
-# with a shared database store, so keep replicas at 1 with this store.
+# The durable workflow runtime. A one-replica StatefulSet with its own volume for
+# the file-backed store: a StatefulSet gives *at most one* Pod with that identity
+# and volume at any time (a rolling Deployment could briefly run two against the
+# same store). The target runtime is Temporal.io with its own persistence; the
+# compare-and-set on workflow revisions makes a second replica safe only with a
+# shared database store, so keep replicas at 1 with this store.
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -10,7 +12,7 @@ metadata:
   namespace: orchestration
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: temporal-orchestrator
   namespace: orchestration
@@ -20,6 +22,9 @@ metadata:
     redbank.ae/data-residency: uae
 spec:
   replicas: 1
+  serviceName: temporal-orchestrator-headless
+  podManagementPolicy: OrderedReady
+  updateStrategy: { type: RollingUpdate }
   selector:
     matchLabels:
       app.kubernetes.io/name: temporal-orchestrator
@@ -31,13 +36,15 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      # Workflow steps persist after every transition; give in-flight steps (an activity may run inference) time to land.
+      terminationGracePeriodSeconds: 90
       serviceAccountName: temporal-orchestrator
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/temporal-orchestrator:2.2.0
+          image: registry.redbank.local/redbank-agentive/temporal-orchestrator:2.3.0
           ports: [{ name: http, containerPort: 8082 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -47,17 +54,22 @@ spec:
           volumeMounts:
             - { name: state, mountPath: /state }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
           readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
           livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
-      volumes:
-        - name: state
-          persistentVolumeClaim: { claimName: orchestrator-state }
+  volumeClaimTemplates:
+    - metadata:
+        name: state
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: 5Gi }
 ---
 apiVersion: v1
 kind: Service
@@ -71,12 +83,16 @@ spec:
     app.kubernetes.io/name: temporal-orchestrator
   ports: [{ name: http, port: 8082, targetPort: http }]
 ---
+# Headless Service required by the StatefulSet for its stable Pod identity (temporal-orchestrator-0).
 apiVersion: v1
-kind: PersistentVolumeClaim
+kind: Service
 metadata:
-  name: orchestrator-state
+  name: temporal-orchestrator-headless
   namespace: orchestration
+  labels:
+    app.kubernetes.io/name: temporal-orchestrator
 spec:
-  accessModes: [ReadWriteOnce]
-  resources:
-    requests: { storage: 5Gi }
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: temporal-orchestrator
+  ports: [{ name: http, port: 8082, targetPort: http }]

@@ -3,22 +3,71 @@ import type { z } from 'zod';
 import type { StructuredOutputMode } from '../config';
 import { LlmOutputInvalidError, LlmTransportError, type OutputIssue } from '../errors';
 import type { Logger } from '../logger';
-import type { ChatMessage, CompletionResult, LlmProvider, ModelTier, TokenUsage } from '../ports/llm';
+import { metrics } from '../metrics';
+import { IMAGE_ATTACHMENT_TYPES } from '../ports/intents';
+import type { ChatMessage, CompletionResult, InferencePriority, LlmProvider, MessageContentPart, ModelTier, TokenUsage } from '../ports/llm';
 import { zodToJsonSchema } from '../schema/json_schema';
 import type { CostLedger } from './cost_ledger';
+import { runGroundingChecks, type GroundingIssue, type GroundingOptions, type GroundingReport } from './grounding';
 import { amendMessagesWithError, buildJsonSystemPrompt, extractJsonCandidate, summariseZodError, syntaxIssue } from './prompting';
 import type { SemanticCache } from './semantic_cache';
+
+const groundingIssues = metrics.counter('grounding_issues_total', 'Grounding (hallucination) issues raised on model output', ['agent', 'check']);
+const groundingOutcomes = metrics.counter('grounding_outcomes_total', 'Outcome of grounded askJson calls', ['agent', 'outcome']);
+const escalations = metrics.counter('inference_escalations_total', 'askJson calls escalated from a local tier to another tier', ['agent', 'from', 'to', 'reason']);
+
+/** Same list as the gateway's image attachment types: what comes in at the perimeter is what a vision tier can see. */
+export const IMAGE_MIME_TYPES = IMAGE_ATTACHMENT_TYPES;
+export type ImageMimeType = (typeof IMAGE_MIME_TYPES)[number];
+
+/** An image handed to a multimodal tier alongside the prompt (base64, never a remote URL: no egress). */
+export interface ImageAttachment {
+    kind: 'image';
+    mimeType: ImageMimeType;
+    /** Base64-encoded bytes. */
+    data: string;
+    name?: string;
+    detail?: 'low' | 'high' | 'auto';
+}
+
+export type Attachment = ImageAttachment;
 
 export interface AskJsonOptions<T> {
     /** The output contract. Anything that fails it is rejected and retried. */
     schema: z.ZodType<T, z.ZodTypeDef, unknown>;
     /** Stable name for the contract; part of the cache namespace and the logs. */
     schemaName: string;
-    /** Routing tier. `llm` for reasoning, `slm` for extraction. Defaults to `llm`. */
+    /** Routing tier. `llm` for reasoning, `slm` for extraction, `vision` for images. Defaults to `llm`. */
     tier?: ModelTier;
     /** Extra task instructions for the system prompt. */
     instructions?: string;
+    /**
+     * Stable domain context placed at the very start of the system prompt (ubiquitous
+     * language, skills). Identical across requests of a domain by design, so inference
+     * engines with prefix caching reuse its KV cache; part of the cache namespace.
+     */
+    prefill?: string;
+    /**
+     * Request-specific knowledge placed at the end of the system prompt, after the stable
+     * sections (e.g. the glossary terms matched to this request by `VocabularyMatcher`).
+     * Part of the cache key: a different context is a different question.
+     */
+    context?: string;
+    /** Images the model must look at (routed to a multimodal tier by the caller). */
+    attachments?: Attachment[];
+    /** Hallucination detection: checks run after schema validation. */
+    grounding?: GroundingOptions<T>;
+    priority?: InferencePriority;
     maxRetries?: number;
+    /**
+     * Local-first cascade (ADR 0013): when the primary tier has used its retries without a
+     * grounded, valid answer, try this tier once more with the whole correction history.
+     * Defaults to the client's `defaultEscalateTo` (the `cloud` tier when the deployment
+     * enabled it); `false` keeps a call on the local tiers whatever the default.
+     */
+    escalateTo?: ModelTier | false;
+    /** Attempts on the escalation tier (default 1). */
+    escalationAttempts?: number;
     temperature?: number;
     maxTokens?: number;
     /**
@@ -41,6 +90,10 @@ export interface AskJsonResult<T> {
     costUsd: number;
     usage: TokenUsage;
     rawText: string;
+    /** Present when grounding checks were configured. */
+    grounding?: GroundingReport;
+    /** Present when the answer came from the escalation tier. */
+    escalated?: { from: ModelTier; to: ModelTier; reason: 'invalid' | 'ungrounded' };
 }
 
 export interface CognitiveClientDeps {
@@ -50,6 +103,8 @@ export interface CognitiveClientDeps {
     logger: Logger;
     cache?: SemanticCache;
     defaultMaxRetries?: number;
+    /** Tier the cascade escalates to when the local tiers fail (unset = never escalate). */
+    defaultEscalateTo?: ModelTier;
     structuredOutput?: StructuredOutputMode;
     /** Backoff between transport retries; injectable for tests. */
     sleep?: (ms: number) => Promise<void>;
@@ -61,16 +116,22 @@ const ZERO_USAGE: TokenUsage = { promptTokens: 0, completionTokens: 0, totalToke
  * The "meat" of the Deterministic Sandwich.
  *
  *   1. Semantic cache lookup (exact hash, then embedding similarity) in a namespace
- *      that includes the agent, the schema and the tier.
- *   2. Compute-aware routing: the caller picks `slm` or `llm`; the provider maps
- *      the tier to a model.
+ *      that includes the agent, the schema, the tier and the prefill.
+ *   2. Compute-aware routing: the caller picks `slm`, `llm` or `vision`; the provider
+ *      maps the tier to a model.
  *   3. Strict JSON contract: the system prompt carries the JSON Schema derived from
  *      the Zod schema; the response is parsed and validated with Zod.
- *   4. Self-healing: on malformed JSON or a schema violation the *rejected output
- *      and the validator's issues are appended to the conversation* and the model
+ *   4. Grounding: the validated object is checked against what the model was given
+ *      (vocabulary, citations, bounds); ungrounded answers are treated like invalid ones.
+ *   5. Self-healing: on malformed JSON, a schema violation or a grounding issue the
+ *      *rejected output and the issues are appended to the conversation* and the model
  *      is asked again, up to `maxRetries` attempts. Transport errors are retried
  *      with exponential backoff.
- *   5. FinOps: every attempt is priced and attributed to the agent; cache hits
+ *   6. Cascade (ADR 0013): when the local tier has spent its attempts, the same
+ *      conversation — corrections included — goes once to the escalation tier
+ *      (`cloud`, when enabled and the provider serves it) before the call fails or
+ *      is reported to a human.
+ *   7. FinOps: every attempt is priced and attributed to the agent; cache hits
  *      record the cost avoided.
  */
 export class CognitiveClient {
@@ -96,28 +157,47 @@ export class CognitiveClient {
         return this.askJson(prompt, { ...options, tier: 'llm' });
     }
 
+    /** Convenience: a prompt with images on the multimodal model. */
+    askVision<T>(prompt: string, options: Omit<AskJsonOptions<T>, 'tier'> & { attachments: Attachment[] }): Promise<AskJsonResult<T>> {
+        return this.askJson(prompt, { ...options, tier: 'vision' });
+    }
+
     async askJson<T>(prompt: string, options: AskJsonOptions<T>): Promise<AskJsonResult<T>> {
         const tier = options.tier ?? 'llm';
         const maxRetries = options.maxRetries ?? this.maxRetries;
         const jsonSchema = zodToJsonSchema(options.schema);
-        // The namespace carries a hash of the contract (schema + instructions): a changed
-        // schema or task wording is a new intent space, never a cache hit on old answers.
-        const contractHash = createHash('sha256').update(JSON.stringify(jsonSchema)).update('\u0000').update(options.instructions ?? '').digest('hex').slice(0, 12);
+        // The namespace carries a hash of the contract (schema + instructions + prefill): a changed
+        // schema, task wording or domain vocabulary is a new intent space, never a cache hit on old answers.
+        const contractHash = createHash('sha256')
+            .update(JSON.stringify(jsonSchema))
+            .update('\u0000')
+            .update(options.instructions ?? '')
+            .update('\u0000')
+            .update(options.prefill ?? '')
+            .digest('hex')
+            .slice(0, 12);
         const namespace = `${this.deps.agentId}:${options.schemaName}:${tier}:${contractHash}`;
         const log = this.deps.logger;
+        const attachments = options.attachments ?? [];
+        // Images and the request context are part of the question: two prompts with different
+        // images, or with different vocabulary matched to them, are different intents.
+        const cacheText = [prompt, ...attachments.map((attachment) => `[image ${attachmentDigest(attachment)}]`), ...(options.context?.trim() ? [`[context ${documentDigest(options.context)}]`] : [])].join('\n');
+        const groundingContext = { attempt: 0, prompt };
+        const checkNames = options.grounding?.checks.map((check) => check.name) ?? [];
 
         // 1. Semantic cache (a cache outage must never take inference down)
         let lookup: Awaited<ReturnType<SemanticCache['lookup']>> | undefined;
         if (options.cache !== false && this.deps.cache) {
             try {
-                lookup = await this.deps.cache.lookup(namespace, prompt, { exactOnly: options.cache === 'exact' });
+                lookup = await this.deps.cache.lookup(namespace, cacheText, { exactOnly: options.cache === 'exact' });
             } catch (error) {
                 log.warn('[Semantic Cache] Lookup failed; continuing without the cache.', { error });
                 lookup = undefined;
             }
             if (lookup?.hit) {
                 const validated = options.schema.safeParse(lookup.entry.response);
-                if (validated.success) {
+                const cachedIssues = validated.success && options.grounding ? await runGroundingChecks(options.grounding.checks, validated.data, groundingContext) : [];
+                if (validated.success && cachedIssues.length === 0) {
                     this.deps.costs.recordCacheHit({ agentId: this.deps.agentId, tier, savedUsd: lookup.entry.costUsd });
                     return {
                         data: validated.data,
@@ -128,29 +208,40 @@ export class CognitiveClient {
                         similarity: lookup.similarity,
                         costUsd: 0,
                         usage: ZERO_USAGE,
-                        rawText: JSON.stringify(lookup.entry.response)
+                        rawText: JSON.stringify(lookup.entry.response),
+                        grounding: options.grounding ? { checks: checkNames, issues: [], rejectedAttempts: 0, grounded: true } : undefined
                     };
                 }
-                // Stale entry: evict it and continue as a miss *for the current prompt* (its own
-                // hash/embedding), never under the matched entry's key.
-                log.warn('[Semantic Cache] Cached response no longer satisfies the schema; evicting it.', { namespace });
-                try {
-                    await this.deps.cache.evict(lookup.entry);
-                } catch (error) {
-                    log.warn('[Semantic Cache] Failed to evict stale entry.', { error });
+                if (!validated.success) {
+                    // Stale entry: evict it and continue as a miss *for the current prompt* (its own
+                    // hash/embedding), never under the matched entry's key.
+                    log.warn('[Semantic Cache] Cached response no longer satisfies the schema; evicting it.', { namespace });
+                    try {
+                        await this.deps.cache.evict(lookup.entry);
+                    } catch (error) {
+                        log.warn('[Semantic Cache] Failed to evict stale entry.', { error });
+                    }
+                } else {
+                    // Grounded for its own prompt, not for this one (different input vocabulary): a miss, not an eviction.
+                    log.info('[Semantic Cache] Cached response is not grounded for this prompt; asking the model.', { namespace });
                 }
-                lookup = lookup.embedding
-                    ? { hit: false, promptHash: lookup.promptHash, embedding: lookup.embedding }
-                    : undefined;
+                lookup = lookup.embedding ? { hit: false, promptHash: lookup.promptHash, embedding: lookup.embedding } : undefined;
             }
         }
 
-        // 2. Build the contract-carrying conversation
+        // 2. Build the contract-carrying conversation: stable prefix first, variable content last
         let messages: ChatMessage[] = [
-            { role: 'system', content: buildJsonSystemPrompt(options.schemaName, jsonSchema, options.instructions) },
-            { role: 'user', content: prompt }
+            { role: 'system', content: buildJsonSystemPrompt(options.schemaName, jsonSchema, options.instructions, options.prefill, options.context) },
+            { role: 'user', content: attachments.length > 0 ? withAttachments(prompt, attachments) : prompt }
         ];
-        log.info(`[Compute-Aware Router] Routing '${options.schemaName}' to the ${tier.toUpperCase()} tier.`);
+        log.info(`[Compute-Aware Router] Routing '${options.schemaName}' to the ${tier.toUpperCase()} tier${attachments.length > 0 ? ` with ${attachments.length} image(s)` : ''}.`);
+
+        // Stages of the cascade: the primary tier with its retries, then (when enabled and served) the
+        // escalation tier with the whole correction history.
+        const escalateTo = options.escalateTo === false ? undefined : (options.escalateTo ?? this.deps.defaultEscalateTo);
+        const canEscalate = escalateTo !== undefined && escalateTo !== tier && attachments.length === 0 && (this.deps.provider.supportsTier?.(escalateTo) ?? true);
+        const stages: Array<{ tier: ModelTier; attempts: number }> = [{ tier, attempts: maxRetries }];
+        if (canEscalate) stages.push({ tier: escalateTo!, attempts: Math.max(1, options.escalationAttempts ?? 1) });
 
         let attempts = 0;
         let transportFailures = 0;
@@ -158,90 +249,143 @@ export class CognitiveClient {
         let lastIssues: OutputIssue[] = [];
         let costUsd = 0;
         let usage: TokenUsage = { ...ZERO_USAGE };
+        let rejectedByGrounding = 0;
+        let escalated: AskJsonResult<T>['escalated'];
 
-        while (attempts < maxRetries) {
-            attempts += 1;
-            let completion: CompletionResult;
-            try {
-                completion = await this.deps.provider.complete({
-                    tier,
-                    messages,
-                    temperature: options.temperature,
-                    maxTokens: options.maxTokens,
-                    responseFormat:
-                        this.deps.structuredOutput === 'json_schema'
-                            ? { type: 'json_schema', name: options.schemaName, schema: jsonSchema }
-                            : { type: 'json_object' },
-                    metadata: { agentId: this.deps.agentId, purpose: options.schemaName, attempt: attempts }
-                });
-            } catch (error) {
-                if (error instanceof LlmTransportError && error.retryable && attempts < maxRetries) {
-                    transportFailures += 1;
-                    const backoffMs = Math.min(2_000, 100 * 2 ** transportFailures);
-                    log.warn(`[Recovery Loop] Inference transport failure on attempt ${attempts}/${maxRetries}: ${error.message}. Retrying in ${backoffMs} ms.`);
-                    await this.sleep(backoffMs);
-                    continue;
-                }
-                throw error;
+        for (let stageIndex = 0; stageIndex < stages.length; stageIndex += 1) {
+            const stage = stages[stageIndex];
+            const lastStage = stageIndex === stages.length - 1;
+            const budget = attempts + stage.attempts;
+            if (stageIndex > 0) {
+                const reason = lastIssues.some((issue) => issue.grounding) ? 'ungrounded' : 'invalid';
+                escalated = { from: tier, to: stage.tier, reason };
+                escalations.inc({ agent: this.deps.agentId, from: tier, to: stage.tier, reason });
+                log.warn(`[Cascade] '${options.schemaName}' is still ${reason} after ${attempts} attempt(s) on the ${tier.toUpperCase()} tier; escalating once to the ${stage.tier.toUpperCase()} tier with the correction history.`);
             }
 
-            const record = this.deps.costs.record({
-                agentId: this.deps.agentId,
-                tier,
-                model: completion.model,
-                purpose: options.schemaName,
-                usage: completion.usage
-            });
-            costUsd += record.costUsd;
-            usage = addUsage(usage, completion.usage);
-            lastRaw = completion.text;
-
-            // 3. Parse, then validate against the contract
-            let parsed: unknown;
-            try {
-                parsed = JSON.parse(extractJsonCandidate(completion.text));
-            } catch (error) {
-                lastIssues = syntaxIssue(error);
-                messages = this.reject(messages, completion.text, lastIssues, attempts, maxRetries);
-                continue;
-            }
-            const validated = options.schema.safeParse(parsed);
-            if (!validated.success) {
-                lastIssues = summariseZodError(validated.error);
-                messages = this.reject(messages, completion.text, lastIssues, attempts, maxRetries);
-                continue;
-            }
-
-            log.info(`[${tier.toUpperCase()}] Valid '${options.schemaName}' JSON received on attempt ${attempts}.`, { model: completion.model });
-
-            // 4. Remember for next time
-            if (options.cache !== false && this.deps.cache) {
+            while (attempts < budget) {
+                attempts += 1;
+                groundingContext.attempt = attempts;
+                let completion: CompletionResult;
                 try {
-                    await this.deps.cache.remember(namespace, prompt, validated.data, {
-                        model: completion.model,
-                        costUsd,
-                        promptHash: lookup && !lookup.hit ? lookup.promptHash : undefined,
-                        embedding: lookup && !lookup.hit ? lookup.embedding : undefined
+                    completion = await this.deps.provider.complete({
+                        tier: stage.tier,
+                        messages,
+                        temperature: options.temperature,
+                        maxTokens: options.maxTokens,
+                        priority: options.priority,
+                        responseFormat:
+                            this.deps.structuredOutput === 'json_schema'
+                                ? { type: 'json_schema', name: options.schemaName, schema: jsonSchema }
+                                : { type: 'json_object' },
+                        metadata: { agentId: this.deps.agentId, purpose: options.schemaName, attempt: attempts, prefixKey: contractHash }
                     });
                 } catch (error) {
-                    log.warn('[Semantic Cache] Failed to store response; continuing without caching.', { error });
+                    if (error instanceof LlmTransportError && error.retryable && attempts < budget) {
+                        transportFailures += 1;
+                        const backoffMs = Math.min(2_000, 100 * 2 ** transportFailures);
+                        log.warn(`[Recovery Loop] Inference transport failure on attempt ${attempts}/${budget}: ${error.message}. Retrying in ${backoffMs} ms.`);
+                        await this.sleep(backoffMs);
+                        continue;
+                    }
+                    throw error;
                 }
-            }
 
-            return {
-                data: validated.data,
-                tier,
-                model: completion.model,
-                attempts,
-                cached: false,
-                costUsd,
-                usage,
-                rawText: completion.text
-            };
+                const record = this.deps.costs.record({
+                    agentId: this.deps.agentId,
+                    tier: stage.tier,
+                    model: completion.model,
+                    purpose: options.schemaName,
+                    usage: completion.usage
+                });
+                costUsd += record.costUsd;
+                usage = addUsage(usage, completion.usage);
+                lastRaw = completion.text;
+
+                // 3. Parse, then validate against the contract
+                let parsed: unknown;
+                try {
+                    parsed = JSON.parse(extractJsonCandidate(completion.text));
+                } catch (error) {
+                    lastIssues = syntaxIssue(error);
+                    messages = this.reject(messages, completion.text, lastIssues, attempts, budget);
+                    continue;
+                }
+                const validated = options.schema.safeParse(parsed);
+                if (!validated.success) {
+                    lastIssues = summariseZodError(validated.error);
+                    messages = this.reject(messages, completion.text, lastIssues, attempts, budget);
+                    continue;
+                }
+
+                // 4. Ground the validated answer in what the model was given
+                let issues: GroundingIssue[] = [];
+                if (options.grounding) {
+                    issues = await runGroundingChecks(options.grounding.checks, validated.data, groundingContext);
+                    for (const issue of issues) groundingIssues.inc({ agent: this.deps.agentId, check: issue.check });
+                    if (issues.length > 0) {
+                        lastIssues = issues.map((issue) => ({ path: issue.path, message: issue.message, grounding: true }));
+                        if (attempts < budget || !lastStage) {
+                            rejectedByGrounding += 1;
+                            log.warn(`[Grounding] ${issues.length} ungrounded element(s) in '${options.schemaName}' on attempt ${attempts}/${budget}: ${issues.map((issue) => issue.term ?? issue.path).join(', ')}`);
+                            messages = this.reject(messages, completion.text, lastIssues, attempts, budget);
+                            continue;
+                        }
+                        if ((options.grounding.onFailure ?? 'reject') === 'report') {
+                            groundingOutcomes.inc({ agent: this.deps.agentId, outcome: 'ungrounded' });
+                            log.warn(`[Grounding] '${options.schemaName}' is still ungrounded after ${attempts} attempt(s); returning it for human review (not cached).`);
+                            return {
+                                data: validated.data,
+                                tier: stage.tier,
+                                model: completion.model,
+                                attempts,
+                                cached: false,
+                                costUsd,
+                                usage,
+                                rawText: completion.text,
+                                grounding: { checks: checkNames, issues, rejectedAttempts: rejectedByGrounding, grounded: false },
+                                escalated
+                            };
+                        }
+                        break;
+                    }
+                    groundingOutcomes.inc({ agent: this.deps.agentId, outcome: rejectedByGrounding > 0 ? 'repaired' : 'grounded' });
+                }
+
+                log.info(`[${stage.tier.toUpperCase()}] Valid '${options.schemaName}' JSON received on attempt ${attempts}.`, { model: completion.model });
+
+                // 5. Remember for next time (grounded answers only)
+                if (options.cache !== false && this.deps.cache) {
+                    try {
+                        await this.deps.cache.remember(namespace, cacheText, validated.data, {
+                            model: completion.model,
+                            costUsd,
+                            promptHash: lookup && !lookup.hit ? lookup.promptHash : undefined,
+                            embedding: lookup && !lookup.hit ? lookup.embedding : undefined
+                        });
+                    } catch (error) {
+                        log.warn('[Semantic Cache] Failed to store response; continuing without caching.', { error });
+                    }
+                }
+
+                return {
+                    data: validated.data,
+                    tier: stage.tier,
+                    model: completion.model,
+                    attempts,
+                    cached: false,
+                    costUsd,
+                    usage,
+                    rawText: completion.text,
+                    grounding: options.grounding ? { checks: checkNames, issues: [], rejectedAttempts: rejectedByGrounding, grounded: true } : undefined,
+                    escalated
+                };
+            }
         }
 
+        if (options.grounding && rejectedByGrounding > 0) groundingOutcomes.inc({ agent: this.deps.agentId, outcome: 'rejected' });
         throw new LlmOutputInvalidError(
-            `Model output for '${options.schemaName}' failed validation after ${attempts} attempt(s): ` +
+            `Model output for '${options.schemaName}' failed validation after ${attempts} attempt(s)${escalated ? ` (including the ${escalated.to} tier)` : ''}: ` +
                 lastIssues.map((issue) => `${issue.path || '(root)'}: ${issue.message}`).join('; '),
             { attempts, lastRawOutput: lastRaw, issues: lastIssues }
         );
@@ -257,11 +401,31 @@ export class CognitiveClient {
     }
 }
 
+function withAttachments(prompt: string, attachments: Attachment[]): MessageContentPart[] {
+    return [
+        { type: 'text', text: prompt },
+        ...attachments.map((attachment): MessageContentPart => ({
+            type: 'image_url',
+            image_url: { url: `data:${attachment.mimeType};base64,${attachment.data}`, detail: attachment.detail }
+        }))
+    ];
+}
+
+function documentDigest(text: string): string {
+    return createHash('sha256').update(text).digest('hex').slice(0, 16);
+}
+
+function attachmentDigest(attachment: Attachment): string {
+    return createHash('sha256').update(attachment.mimeType).update('\u0000').update(attachment.data).digest('hex').slice(0, 16);
+}
+
 function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
+    const cached = (a.cachedPromptTokens ?? 0) + (b.cachedPromptTokens ?? 0);
     return {
         promptTokens: a.promptTokens + b.promptTokens,
         completionTokens: a.completionTokens + b.completionTokens,
         totalTokens: a.totalTokens + b.totalTokens,
-        estimated: a.estimated || b.estimated
+        estimated: a.estimated || b.estimated,
+        ...(a.cachedPromptTokens !== undefined || b.cachedPromptTokens !== undefined ? { cachedPromptTokens: cached } : {})
     };
 }

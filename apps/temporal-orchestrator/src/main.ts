@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import type { ActivityExecutor, Runtime } from '@redbank/shared-core';
-import { bootstrapAgent, closeServer, CompositeActivityExecutor, HttpActivityInvoker, listen, LocalActivityExecutor, ServiceAuth, waitForSignal } from '@redbank/shared-core';
+import { bootstrapAgent, closeServer, CompositeActivityExecutor, GitHubGitProvider, HttpActivityInvoker, listen, LocalActivityExecutor, ServiceAuth, waitForSignal, type GitProvider } from '@redbank/shared-core';
 import { Sanitizer } from '@redbank/security-lib';
 import { DurableWorkflowRuntime, type ChildWorkflowStarter } from './runtime';
 import { createOrchestratorServer } from './server';
@@ -10,7 +10,7 @@ import { DevelopEstate, demoEstateIntent } from './workflows/develop_estate';
 import { createLocalActivities } from './workflows/local_activities';
 import { createDemoActivities, demoIntent, ProvisionSovereignLedger } from './workflows/provision_sovereign_ledger';
 
-const ORCHESTRATOR_VERSION = '2.2.0';
+const ORCHESTRATOR_VERSION = '2.3.0';
 const WORKFLOWS = [ProvisionSovereignLedger, DevelopDomainMicroservice, DevelopEstate];
 
 /**
@@ -34,7 +34,7 @@ bootstrapAgent({ agentId: 'temporal-orchestrator', redactor: Sanitizer.maskPii }
     // ---- Demo 1: suspend on approval, resume from a fresh runtime -----------------------
     const lateBound: { workflows?: DurableWorkflowRuntime } = {};
     const children: ChildWorkflowStarter = { startChild: (...args) => lateBound.workflows!.startChild(...args) };
-    const activities = createDemoActivities({ logger: runtime.logger, notifier: runtime.notifier, callbackHint, scaffoldDir, children });
+    const activities = createDemoActivities({ logger: runtime.logger, notifier: runtime.notifier, callbackHint, scaffoldDir, children, humanRequiredFrom: config.hitl.humanRequiredFrom });
     const build = () => {
         const workflows = new DurableWorkflowRuntime({ store: new FileStateStore(stateDir), activities, logger: runtime.logger, events: runtime.events, requireVerifiedApprovals: config.mode === 'live' });
         for (const definition of WORKFLOWS) workflows.register(definition);
@@ -76,13 +76,16 @@ async function serve(runtime: Runtime, stateDir: string, callbackHint: string, s
     const config = runtime.config;
     const lateBound: { workflows?: DurableWorkflowRuntime } = {};
     const children: ChildWorkflowStarter = { startChild: (...args) => lateBound.workflows!.startChild(...args) };
-    const executor = buildExecutor(runtime, callbackHint, children, scaffoldDir);
+    const git = gitOptions(runtime);
+    const executor = buildExecutor(runtime, callbackHint, children, scaffoldDir, git);
     const workflows = new DurableWorkflowRuntime({
         store: new FileStateStore(stateDir),
         activities: executor,
         logger: runtime.logger,
         events: runtime.events,
-        requireVerifiedApprovals: config.mode === 'live'
+        requireVerifiedApprovals: config.mode === 'live',
+        // Workers restart, pods move: a step that fails on transport is retried before the workflow is failed.
+        defaultRetry: { maxAttempts: 3, initialDelayMs: 500, maxDelayMs: 5_000, backoffFactor: 2 }
     });
     for (const definition of WORKFLOWS) workflows.register(definition);
     lateBound.workflows = workflows;
@@ -96,7 +99,14 @@ async function serve(runtime: Runtime, stateDir: string, callbackHint: string, s
         logger: runtime.logger,
         runtime: workflows,
         auth: new ServiceAuth({ token: runtime.serviceToken }),
-        describe: () => ({ ...runtime.describe(), stateStore: stateDir, scaffoldDir: scaffoldDir ?? 'not written', version: ORCHESTRATOR_VERSION })
+        describe: () => ({
+            ...runtime.describe(),
+            stateStore: stateDir,
+            scaffoldDir: scaffoldDir ?? 'not written',
+            gitProvider: git.git?.name ?? 'simulated-git',
+            gitRepository: git.gitTarget?.repository ?? 'redbank/<service>',
+            version: ORCHESTRATOR_VERSION
+        })
     });
     const port = await listen(server, config.orchestrator.port);
     runtime.logger.info(`[Orchestrator] API listening on port ${port} (state ${stateDir}); activities: ${executor.describe().join('; ')}`);
@@ -109,9 +119,9 @@ async function serve(runtime: Runtime, stateDir: string, callbackHint: string, s
 }
 
 /** Local activities first, then the configured agent workers; scripted stand-ins fill the gaps in mock mode. */
-function buildExecutor(runtime: Runtime, callbackHint: string, children: ChildWorkflowStarter, scaffoldDir?: string): ActivityExecutor {
+function buildExecutor(runtime: Runtime, callbackHint: string, children: ChildWorkflowStarter, scaffoldDir: string | undefined, git: GitOptions): ActivityExecutor {
     const config = runtime.config;
-    const local = new LocalActivityExecutor(createLocalActivities({ logger: runtime.logger, notifier: runtime.notifier, callbackHint, children, scaffoldDir }));
+    const local = new LocalActivityExecutor(createLocalActivities({ logger: runtime.logger, notifier: runtime.notifier, callbackHint, children, scaffoldDir, humanRequiredFrom: config.hitl.humanRequiredFrom, ...git }));
     const executors: ActivityExecutor[] = [local];
 
     const endpoints = config.services.agentEndpoints;
@@ -129,10 +139,27 @@ function buildExecutor(runtime: Runtime, callbackHint: string, children: ChildWo
     if (config.mode === 'mock' && Object.keys(endpoints).length === 0) {
         // No workers at all: fall back to scripted stand-ins so the orchestrator can be tried alone.
         // A partial AGENT_ENDPOINTS is never patched over: the missing namespaces show in /healthz.
-        const demo = createDemoActivities({ logger: runtime.logger, notifier: runtime.notifier, callbackHint, children, scaffoldDir });
+        const demo = createDemoActivities({ logger: runtime.logger, notifier: runtime.notifier, callbackHint, children, scaffoldDir, humanRequiredFrom: config.hitl.humanRequiredFrom });
         const standIns = Object.fromEntries(Object.entries(demo).filter(([name]) => !local.has(name)));
         runtime.logger.warn('[Orchestrator] AGENT_ENDPOINTS not set: agent activities run on scripted stand-ins (mock mode).');
         executors.push(new LocalActivityExecutor(standIns));
     }
     return new CompositeActivityExecutor(executors);
+}
+
+interface GitOptions {
+    git?: GitProvider;
+    gitTarget?: { repository?: string; baseBranch: string; pathPrefix: string };
+}
+
+/** GitHub in live mode when `GIT_PROVIDER=github`; the simulated provider otherwise (a copy of each scaffold still lands in GENERATED_DIR). */
+function gitOptions(runtime: Runtime): GitOptions {
+    const git = runtime.config.integrations.git;
+    const gitTarget = { repository: git.repository, baseBranch: git.baseBranch, pathPrefix: git.pathPrefix };
+    if (git.provider === 'github' && git.token && runtime.config.mode === 'live') {
+        runtime.logger.info(`[Orchestrator] Scaffolds are published as pull requests on ${git.repository} (${git.apiUrl}) under ${git.pathPrefix}/`);
+        return { git: new GitHubGitProvider({ apiUrl: git.apiUrl, token: git.token, fetchImpl: runtime.fetchImpl, logger: runtime.logger }), gitTarget };
+    }
+    if (git.provider === 'github') runtime.logger.warn('[Orchestrator] GIT_PROVIDER=github is honoured in live mode only; scaffolds are simulated in mock mode.');
+    return { gitTarget };
 }

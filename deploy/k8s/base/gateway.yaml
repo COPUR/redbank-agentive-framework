@@ -29,13 +29,24 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: agent-gateway
+      # Replicas spread across zones and nodes; a single failure domain never takes the whole perimeter down.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app.kubernetes.io/name: agent-gateway } }
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app.kubernetes.io/name: agent-gateway } }
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent-gateway:2.2.0
+          image: registry.redbank.local/redbank-agentive/agent-gateway:2.3.0
           ports: [{ name: http, containerPort: 8080 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -43,8 +54,9 @@ spec:
           env:
             - { name: AGENT_MODE, value: serve }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -63,3 +75,15 @@ spec:
   selector:
     app.kubernetes.io/name: agent-gateway
   ports: [{ name: http, port: 8080, targetPort: http }]
+---
+# Voluntary disruptions (node drains, upgrades) keep at least one gateway serving.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: agent-gateway
+  namespace: gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-gateway

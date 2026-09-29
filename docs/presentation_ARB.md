@@ -72,18 +72,23 @@ AI-native isolation — and by stating precisely what is implemented today.
 
 ## Slide 6: What is implemented today
 
-**Title:** Reference implementation, version 2.2.0
+**Title:** Reference implementation, version 2.3.0
 
-- Implemented and tested (188 tests, offline CI, end-to-end fleet over HTTP): cognitive core with Zod
-  contracts and self-healing retries, semantic cache (in-memory and pgvector, exact-only for control
-  decisions), FinOps ledger and Prometheus metrics, HITL with Slack-signed approvals, PII sanitiser, prompt
-  firewall, DPoP verification, the gateway, the durable workflow runtime with its API and child workflows,
-  the five governance agents as activity workers, and seven domain developer agents that design and scaffold
-  microservices under their domain's policy.
-- Live integrations behind existing ports: vLLM, pgvector, Slack, Jama, Jira, Kafka REST proxy,
-  Kubernetes/Istio containment. Compose runs the fleet; Kustomize manifests for the cluster.
-- Roadmap: Temporal.io runtime, Git provider for generated scaffolds, native Kafka client, ArgoCD and the
-  VPC/EKS/RDS/MSK infrastructure.
+- Implemented and tested (277 tests, offline CI, end-to-end fleet over HTTP): cognitive core with Zod
+  contracts, grounding (hallucination detection against the request, the ubiquitous language and the
+  regulatory corpus) and self-healing retries, a per-domain ubiquitous language embedded in a vector index
+  and matched to every request, a local-first cascade with an opt-in cloud tier, semantic cache (in-memory
+  and pgvector, exact-only for control decisions), FinOps ledger and Prometheus metrics, HITL with
+  Slack-signed approvals and configurable risk threshold, PII sanitiser, prompt firewall, DPoP verification,
+  the rate-limited, OpenAPI-described gateway with multimodal attachments, the durable workflow runtime with
+  its API, retries and child workflows, the five governance agents as activity workers (Jira webhook and
+  CDC ingress), and seven domain developer agents that design and scaffold microservices under their
+  domain's policy and open pull requests.
+- Live integrations behind existing ports: vLLM/SGLang, PostgreSQL + pgvector (opened from `DATABASE_URL`),
+  Slack, Jama, Jira, GitHub, Kafka REST proxy, Kubernetes/Istio containment. Compose runs the fleet;
+  Kustomize manifests, ArgoCD applications and External Secrets for the cluster.
+- Roadmap: Temporal.io runtime, native Kafka client, the VPC/EKS/RDS/MSK infrastructure, tuning of the
+  vocabulary thresholds against the production embedding model.
 - Detail: `docs/IMPLEMENTATION_STATUS.md`.
 
 ---

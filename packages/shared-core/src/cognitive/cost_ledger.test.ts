@@ -4,7 +4,7 @@ import { CostLedger } from './cost_ledger';
 
 describe('CostLedger', () => {
     it('prices per 1K tokens per tier and aggregates by agent and tier', () => {
-        const ledger = new CostLedger({ guard: 0.05, slm: 0.05, llm: 0.4 });
+        const ledger = new CostLedger({ guard: 0.05, slm: 0.05, llm: 0.4, vision: 0.4, cloud: 3 });
         const usage = (total: number) => ({ promptTokens: total / 2, completionTokens: total / 2, totalTokens: total, estimated: false });
 
         const a = ledger.record({ agentId: 'agent2', tier: 'slm', model: 'small', purpose: 'Extract', usage: usage(200) });
@@ -26,7 +26,7 @@ describe('CostLedger', () => {
     });
 
     it('tracks cache hits as avoided spend', () => {
-        const ledger = new CostLedger({ guard: 0, slm: 0, llm: 0.4 });
+        const ledger = new CostLedger({ guard: 0, slm: 0, llm: 0.4, vision: 0.4, cloud: 3 });
         ledger.recordCacheHit({ agentId: 'a', tier: 'llm', savedUsd: 0.2 });
         ledger.recordCacheHit({ agentId: 'a', tier: 'llm', savedUsd: 0.1 });
         const totals = ledger.totals();

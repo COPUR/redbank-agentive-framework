@@ -44,7 +44,8 @@ describe('Develop_Domain_Microservice', () => {
             const { runtime } = fleet({ scaffoldDir: dir, onApprovalRequested: (request) => void requests.push(request) });
             const suspended = await runtime.start('Develop_Domain_Microservice', domainRequest, 'wf-dom-1');
             assert.equal(suspended.status, 'SUSPENDED');
-            assert.equal(suspended.currentStep, 2);
+            assert.equal(suspended.currentStep, 3);
+            assert.deepEqual(suspended.outputs.reviewDesign, { reviewed: false, acceptedTerms: [] }, 'a grounded design needs no vocabulary review');
             assert.equal(suspended.awaiting?.type, 'approval');
             assert.match(suspended.awaiting?.context ?? '', /CAB approval to scaffold 'cards-card-service-cde' \(cards, PCI scope CDE, risk CRITICAL/);
             assert.match(suspended.awaiting?.context ?? '', /requested by lead.architect/);
@@ -62,6 +63,43 @@ describe('Develop_Domain_Microservice', () => {
         } finally {
             await rm(dir, { recursive: true, force: true });
         }
+    });
+
+    it('asks a human about ungrounded terms before anything else, learns them on approval and rejects the design on denial', async () => {
+        const requests: ApprovalRequest[] = [];
+        const { runtime, activities } = fleet({ onApprovalRequested: (request) => void requests.push(request) });
+        const original = activities['cards.designService'];
+        activities['cards.designService'] = async (ctx) => {
+            const designed = (await original(ctx)) as Record<string, unknown>;
+            return { ...designed, ungroundedTerms: ['loyaltyTier', 'weatherForecast'], grounding: { grounded: false, issues: [{ path: 'aggregates.0.fields.8.name', message: "'loyaltyTier' uses \"loyalty\", \"tier\"", term: 'loyaltyTier' }] } };
+        };
+        const generateInputs: unknown[] = [];
+        const originalGenerate = activities['cards.generateService'];
+        activities['cards.generateService'] = async (ctx) => {
+            generateInputs.push(ctx.input);
+            return originalGenerate(ctx);
+        };
+
+        const suspended = await runtime.start('Develop_Domain_Microservice', domainRequest, 'wf-dom-5');
+        assert.equal(suspended.status, 'SUSPENDED');
+        assert.equal(suspended.currentStep, 1, 'the vocabulary review comes before the regulatory scan and the CAB gate');
+        assert.match(suspended.awaiting?.context ?? '', /uses 2 term\(s\) that appear in neither the requirement nor the cards ubiquitous language: loyaltyTier, weatherForecast/);
+        assert.equal(requests[0].metadata?.kind, 'grounding-review');
+        assert.deepEqual(requests[0].metadata?.ungroundedTerms, ['loyaltyTier', 'weatherForecast']);
+
+        const reviewed = await runtime.signal('wf-dom-5', { type: 'approval', decision: approval('req-1', true) });
+        assert.equal(reviewed.status, 'SUSPENDED', 'now waiting at the CAB gate');
+        assert.equal(reviewed.currentStep, 3);
+        const completed = await runtime.signal('wf-dom-5', { type: 'approval', decision: approval('req-2', true) });
+        assert.equal(completed.status, 'COMPLETED');
+        assert.deepEqual((generateInputs[0] as { acceptedTerms: string[]; acceptedBy: string }).acceptedTerms, ['loyaltyTier', 'weatherForecast']);
+        assert.equal((generateInputs[0] as { acceptedBy: string }).acceptedBy, 'cab.chair');
+
+        const denied = await runtime.start('Develop_Domain_Microservice', domainRequest, 'wf-dom-6');
+        const rejected = await runtime.signal('wf-dom-6', { type: 'approval', decision: approval('req-3', false) });
+        assert.equal(denied.status, 'SUSPENDED');
+        assert.equal(rejected.status, 'HALTED');
+        assert.match(rejected.haltReason ?? '', /reviewDesign: denied by cab.chair/);
     });
 
     it('halts when the design scan finds a violation, and fails cleanly for an unknown domain worker', async () => {
@@ -158,14 +196,61 @@ describe('Develop_Estate (child workflows)', () => {
         assert.match(summary.services.find((service) => service.status === 'HALTED')?.reason ?? '', /Not this quarter/);
     });
 
-    it('halts when no bounded context maps to a domain and rejects stray child signals', async () => {
+    it('asks a human to assign unmapped contexts, applies the answer, and treats "no" as an answer', async () => {
+        const requests: ApprovalRequest[] = [];
+        const { runtime, activities } = fleet({ onApprovalRequested: (request) => void requests.push(request) });
+        activities['agent2.proposeTopology'] = async () => ({
+            estate: 'x',
+            boundedContexts: [
+                { name: 'Card Service (CDE)', databases: ['ORA-CORE-01'], isCde: true, migrationPattern: 'STRANGLER_FIG', domain: 'cards' },
+                { name: 'Mystery Box', databases: [], isCde: false, migrationPattern: 'RETIRE' },
+                { name: 'Weather Widget', databases: [], isCde: false, migrationPattern: 'RETIRE' }
+            ],
+            ddl: {}
+        });
+
+        const asked = await runtime.start('Develop_Estate', demoEstateIntent, 'wf-estate-3');
+        assert.equal(asked.status, 'SUSPENDED');
+        assert.equal(asked.currentStep, 1, 'nothing is developed before the assignment is settled');
+        assert.match(asked.awaiting?.context ?? '', /2 bounded context\(s\) of "Retail Core \(AE\)" have no owning domain: "Mystery Box", "Weather Widget"/);
+        assert.deepEqual(requests[0].metadata?.unmapped, ['Mystery Box', 'Weather Widget']);
+
+        // Approve with one assignment: Mystery Box goes to the ledger agent; Weather Widget stays out.
+        await runtime.signal('wf-estate-3', { type: 'approval', decision: { ...approval('req-1', true), comment: 'mystery box=ledger; Weather Widget=meteorology' } });
+        await runtime.idle();
+        const fanned = (await runtime.get('wf-estate-3'))!;
+        assert.equal(fanned.status, 'SUSPENDED');
+        assert.deepEqual((fanned.awaiting as { workflowIds: string[] }).workflowIds, ['wf-estate-3-card-service-cde', 'wf-estate-3-mystery-box']);
+        assert.match((fanned.awaiting as { context: string }).context, /unmapped: Weather Widget/);
+
+        // A denial is an answer: only the mapped context is developed.
+        activities['agent2.proposeTopology'] = async () => ({
+            estate: 'x',
+            boundedContexts: [
+                { name: 'Card Service (CDE)', databases: ['ORA-CORE-01'], isCde: true, migrationPattern: 'STRANGLER_FIG', domain: 'cards' },
+                { name: 'Mystery Box', databases: [], isCde: false, migrationPattern: 'RETIRE' }
+            ],
+            ddl: {}
+        });
+        const second = await runtime.start('Develop_Estate', demoEstateIntent, 'wf-estate-4');
+        await runtime.signal('wf-estate-4', { type: 'approval', decision: approval((second.awaiting as { requestId: string }).requestId, false) });
+        await runtime.idle();
+        const denied = (await runtime.get('wf-estate-4'))!;
+        assert.equal(denied.status, 'SUSPENDED', 'the estate continues with the mapped contexts');
+        assert.deepEqual((denied.awaiting as { workflowIds: string[] }).workflowIds, ['wf-estate-4-card-service-cde']);
+        assert.deepEqual(denied.history.filter((entry) => entry.event === 'resumed').map((entry) => entry.detail), ['approval:denied']);
+    });
+
+    it('halts when no bounded context maps to a domain even after the human answered, and rejects stray child signals', async () => {
         const { runtime, activities } = fleet();
         activities['agent2.proposeTopology'] = async () => ({ estate: 'x', boundedContexts: [{ name: 'Mystery Box', databases: [], isCde: false, migrationPattern: 'RETIRE' }], ddl: {} });
-        const haltedRun = await runtime.start('Develop_Estate', demoEstateIntent, 'wf-estate-3');
+        const asked = await runtime.start('Develop_Estate', demoEstateIntent, 'wf-estate-5');
+        assert.equal(asked.status, 'SUSPENDED');
+        const haltedRun = await runtime.signal('wf-estate-5', { type: 'approval', decision: approval('req-1', true) });
         assert.equal(haltedRun.status, 'HALTED');
         assert.match(haltedRun.haltReason ?? '', /no bounded context of "Retail Core \(AE\)" could be mapped to a domain \(Mystery Box\)/);
         await assert.rejects(
-            runtime.signal('wf-estate-3', { type: 'child-completed', child: { workflowId: 'nope', workflow: 'x', status: 'COMPLETED' } }),
+            runtime.signal('wf-estate-5', { type: 'child-completed', child: { workflowId: 'nope', workflow: 'x', status: 'COMPLETED' } }),
             /only SUSPENDED/
         );
     });

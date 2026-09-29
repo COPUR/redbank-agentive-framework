@@ -38,6 +38,14 @@ describe('OrchestratorClient', () => {
         assert.deepEqual(fake.calls[0].body, { workflow: 'Provision_Sovereign_Ledger', input: { estate: 'x' }, workflowId: 'wf-abc' });
     });
 
+    it('carries attachments inside the workflow input', async () => {
+        const fake = fakeOrchestrator({ 'POST /v1/workflows': { status: 202, body: { workflowId: 'wf-abc', state: { ...state, status: 'RUNNING', currentStep: 0, awaiting: undefined } } } });
+        const client = new OrchestratorClient({ baseUrl: 'http://o', serviceToken: 'gateway-test-token-0123456789', fetchImpl: fake.fetchImpl });
+        const attachments = [{ name: 'estate.png', mimeType: 'image/png' as const, data: 'aGVsbG8=', description: 'context diagram' }];
+        await client.dispatch({ ...envelope, attachments });
+        assert.deepEqual(fake.calls[0].body, { workflow: 'Provision_Sovereign_Ledger', input: { estate: 'x', attachments }, workflowId: 'wf-abc' });
+    });
+
     it('reports client-side rejections as not accepted and propagates outages', async () => {
         const rejected = fakeOrchestrator({ 'POST /v1/workflows': { status: 422, body: { error: 'WORKFLOW_INPUT_INVALID', detail: 'estate: Required' } } });
         const client = new OrchestratorClient({ baseUrl: 'http://o', serviceToken: 'gateway-test-token-0123456789', fetchImpl: rejected.fetchImpl });

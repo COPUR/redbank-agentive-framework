@@ -1,6 +1,6 @@
 {
   "name": "@redbank/security-lib",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Zero-Trust guards for the RedBank Agentive Framework: PII sanitiser, prompt guard, RFC 9449 DPoP verification and the autonomous kill switch.",
   "private": true,
   "main": "dist/index.js",

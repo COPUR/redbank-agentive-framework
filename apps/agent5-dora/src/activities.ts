@@ -1,5 +1,5 @@
 import type { ActivityHandlers, Runtime } from '@redbank/shared-core';
-import { ActivityRegistry } from '@redbank/shared-core';
+import { ActivityRegistry, metrics, Topics } from '@redbank/shared-core';
 import { DoraAgent } from './agent';
 import { DebtCalculator } from './debt_calculator';
 import { SimulatedIssueTracker, type IssueTracker } from './issue_tracker';
@@ -21,4 +21,33 @@ export function selectIssueTracker(runtime: Runtime): IssueTracker {
 export function createActivities(runtime: Runtime): ActivityHandlers {
     const agent = new DoraAgent({ cognitive: runtime.cognitive, debt: new DebtCalculator(runtime.logger), issues: selectIssueTracker(runtime), events: runtime.events, logger: runtime.logger });
     return new ActivityRegistry('agent5').add('assessTechDebt', async (ctx) => agent.handle(ctx.input)).toHandlers();
+}
+
+const cdcEvents = metrics.counter('cmdb_cdc_events_total', 'CMDB change events consumed by Agent 5 in serve mode', ['outcome']);
+
+/**
+ * Serve-mode subscription: every CMDB change event on `redbank.cmdb.cdc` (Kafka REST
+ * bus in live mode, in-memory otherwise) is assessed as it arrives. A failing
+ * assessment is dead-lettered by the bus with the original event and the error.
+ * Returns the function that stops the subscription.
+ */
+export async function subscribeToCdc(runtime: Runtime): Promise<() => Promise<void>> {
+    const agent = new DoraAgent({ cognitive: runtime.cognitive, debt: new DebtCalculator(runtime.logger), issues: selectIssueTracker(runtime), events: runtime.events, logger: runtime.logger });
+    const unsubscribe = await runtime.events.subscribe(
+        Topics.CMDB_CDC,
+        async (event) => {
+            try {
+                const result = await agent.handle(event.payload);
+                cdcEvents.inc({ outcome: result.epicKey ? 'epic-raised' : 'assessed' });
+            } catch (error) {
+                cdcEvents.inc({ outcome: 'failed' });
+                throw error;
+            }
+        },
+        { groupId: 'agent5-dora' }
+    );
+    runtime.logger.info(`[Agent 5] Subscribed to ${Topics.CMDB_CDC} on ${runtime.events.name}; assessing every CMDB change as it arrives.`);
+    return async () => {
+        unsubscribe();
+    };
 }

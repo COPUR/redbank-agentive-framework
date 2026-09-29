@@ -10,14 +10,23 @@ import { InMemoryEventBus } from './adapters/events/in_memory_bus';
 import { KafkaRestEventBus } from './adapters/events/kafka_rest_bus';
 import { LogApprovalNotifier } from './adapters/notifications/log_notifier';
 import { SlackApprovalNotifier } from './adapters/notifications/slack_notifier';
+import { InMemoryRegulatoryCorpus } from './adapters/regulatory/in_memory_corpus';
+import { PgVectorRegulatoryCorpus } from './adapters/regulatory/pgvector_corpus';
 import { OpenAiCompatibleLlmProvider, type FetchLike } from './adapters/llm/openai_compatible';
+import { TieredLlmProvider } from './adapters/llm/tiered_provider';
 import { ScriptedLlmProvider, type ScriptedRule } from './adapters/llm/scripted_llm';
 import { CognitiveClient } from './cognitive/cognitive_client';
 import { CostLedger } from './cognitive/cost_ledger';
 import { HitlManager, type HitlPolicy } from './cognitive/hitl_manager';
 import { SemanticCache } from './cognitive/semantic_cache';
 import type { RuntimeConfig } from './config';
+import { ConfigError } from './errors';
 import { resolveServiceToken } from './http/service_auth';
+import { PgVectorVocabularyIndex } from './knowledge/pgvector_vocabulary_index';
+import { VocabularyMatcher } from './knowledge/prompt_matching';
+import { SqlUbiquitousLanguage } from './knowledge/sql_language';
+import { InMemoryUbiquitousLanguage, type UbiquitousLanguage } from './knowledge/ubiquitous_language';
+import { InMemoryVocabularyIndex, type VocabularyIndex } from './knowledge/vocabulary_index';
 import { ConsoleLogger, type Logger, type Redactor } from './logger';
 import type { ApprovalGateway } from './ports/approval';
 import type { SemanticCacheStore } from './ports/cache';
@@ -25,6 +34,7 @@ import type { EmbeddingProvider } from './ports/embeddings';
 import type { EventBus } from './ports/events';
 import type { LlmProvider } from './ports/llm';
 import type { ApprovalNotifier } from './ports/notifications';
+import type { RegulatoryCorpus } from './ports/regulatory';
 
 export interface RuntimeOptions {
     /** Fixtures for the scripted provider (mock mode). Ignored in live mode. */
@@ -45,6 +55,9 @@ export interface RuntimeOptions {
     approvalGateway?: ApprovalGateway;
     notifier?: ApprovalNotifier;
     events?: EventBus;
+    language?: UbiquitousLanguage;
+    vocabularyIndex?: VocabularyIndex;
+    regulatory?: RegulatoryCorpus;
     logger?: Logger;
 }
 
@@ -62,6 +75,12 @@ export interface Runtime {
     /** Fire-and-forget "a human is needed" channel used by durable workflows. */
     notifier: ApprovalNotifier;
     events: EventBus;
+    /** Ubiquitous language of the domains (prompt prefill, grounding, learning). */
+    language: UbiquitousLanguage;
+    /** The language embedded: prompt matching before inference, nearest canonical term during grounding. */
+    vocabulary: VocabularyMatcher;
+    /** Regulatory rules (retrieval-augmented compliance, citation grounding). */
+    regulatory: RegulatoryCorpus;
     /** Bearer token for service-to-service calls (the development token in mock mode). */
     serviceToken: string;
     /** Database access handed in by the application, for adapters that need it (kill switch memory freeze). */
@@ -86,6 +105,9 @@ const HASHING_DIMENSIONS = 256;
  * | ApprovalGateway | AutoApproveGateway       | Slack when configured, otherwise registry callback      |
  * | Notifier        | LogApprovalNotifier      | SlackApprovalNotifier when configured, otherwise log    |
  * | EventBus        | InMemoryEventBus         | KafkaRestEventBus when KAFKA_REST_URL, else in-memory   |
+ * | Language        | InMemoryUbiquitousLanguage | SqlUbiquitousLanguage when DATABASE_URL + sqlExecutor |
+ * | VocabularyIndex | InMemoryVocabularyIndex  | PgVectorVocabularyIndex when DATABASE_URL + sqlExecutor |
+ * | Regulatory      | InMemoryRegulatoryCorpus | PgVectorRegulatoryCorpus when DATABASE_URL + sqlExecutor|
  */
 export function createRuntime(config: RuntimeConfig, options: RuntimeOptions = {}): Runtime {
     const logger: Logger =
@@ -99,18 +121,42 @@ export function createRuntime(config: RuntimeConfig, options: RuntimeOptions = {
         provider = options.provider;
     } else if (live) {
         provider = new OpenAiCompatibleLlmProvider({
+            engine: config.inference.engine,
             baseUrl: config.inference.baseUrl,
             apiKey: config.inference.apiKey,
             models: config.inference.models,
             timeoutMs: config.inference.timeoutMs,
             structuredOutput: config.inference.structuredOutput,
+            circuitBreaker: config.inference.circuitBreaker,
             fetchImpl: options.fetchImpl,
             logger
         });
     } else {
         provider = new ScriptedLlmProvider(options.mockRules ?? [], { logger });
     }
+    // Local first, cloud second (ADR 0013): the escalation tier exists only when the deployment opted in.
+    const cloud = config.inference.cloud;
+    if (cloud && !options.provider) {
+        if (live) {
+            if (!options.redactor) throw new ConfigError('CLOUD_LLM_ALLOWED=true needs a redactor on the runtime (createRuntime({ redactor })) so no unmasked text leaves the bank');
+            const external = new OpenAiCompatibleLlmProvider({
+                engine: 'generic',
+                baseUrl: cloud.baseUrl,
+                apiKey: cloud.apiKey,
+                models: { cloud: cloud.model },
+                timeoutMs: config.inference.timeoutMs,
+                structuredOutput: config.inference.structuredOutput === 'json_schema' ? 'json_object' : config.inference.structuredOutput,
+                circuitBreaker: config.inference.circuitBreaker,
+                fetchImpl: options.fetchImpl,
+                logger
+            });
+            provider = new TieredLlmProvider({ local: provider, cloud: external, redactor: options.redactor, logger });
+        }
+        // Mock mode: the scripted provider answers the cloud tier from rules tagged `tier: 'cloud'`.
+        logger.warn(`[Runtime] Cloud escalation tier enabled (${cloud.model} at ${cloud.baseUrl}): used only after the local tiers fail, with redacted text and no images.`);
+    }
     notes.llm = provider.name;
+    notes.escalation = cloud ? `cloud (${cloud.model})` : 'none';
 
     // --- Embeddings ----------------------------------------------------------
     let embeddings: EmbeddingProvider;
@@ -154,8 +200,19 @@ export function createRuntime(config: RuntimeConfig, options: RuntimeOptions = {
         costs,
         logger,
         defaultMaxRetries: config.inference.maxRetries,
+        defaultEscalateTo: cloud ? 'cloud' : undefined,
         structuredOutput: config.inference.structuredOutput
     });
+
+    // --- Knowledge: ubiquitous language and regulatory corpus ----------------
+    const sqlBacked = live && Boolean(config.cache.databaseUrl) && options.sqlExecutor !== undefined;
+    const language: UbiquitousLanguage = options.language ?? (sqlBacked ? new SqlUbiquitousLanguage(options.sqlExecutor!, { logger }) : new InMemoryUbiquitousLanguage());
+    notes.language = language.name;
+    const vocabularyIndex: VocabularyIndex = options.vocabularyIndex ?? (sqlBacked ? new PgVectorVocabularyIndex(options.sqlExecutor!, embeddings, { dimensions: embeddings.dimensions, logger }) : new InMemoryVocabularyIndex(embeddings));
+    const vocabulary = new VocabularyMatcher({ language, index: vocabularyIndex, logger });
+    notes.vocabularyIndex = vocabularyIndex.name;
+    const regulatory: RegulatoryCorpus = options.regulatory ?? (sqlBacked ? new PgVectorRegulatoryCorpus(options.sqlExecutor!, embeddings, { logger }) : new InMemoryRegulatoryCorpus(embeddings));
+    notes.regulatory = regulatory.name;
 
     // --- Events --------------------------------------------------------------
     let events: EventBus;
@@ -213,7 +270,7 @@ export function createRuntime(config: RuntimeConfig, options: RuntimeOptions = {
         agentId: config.agentId,
         gateway: approvalGateway,
         logger,
-        policy: { requireVerifiedEvidence: live, ...options.hitlPolicy },
+        policy: { humanRequiredFrom: config.hitl.humanRequiredFrom, requireVerifiedEvidence: live, ...options.hitlPolicy },
         events
     });
 
@@ -232,6 +289,9 @@ export function createRuntime(config: RuntimeConfig, options: RuntimeOptions = {
         hitl,
         notifier,
         events,
+        language,
+        vocabulary,
+        regulatory,
         serviceToken,
         sql: options.sqlExecutor,
         fetchImpl: options.fetchImpl,

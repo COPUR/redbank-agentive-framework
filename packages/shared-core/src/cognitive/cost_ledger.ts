@@ -52,7 +52,7 @@ export class CostLedger {
     private promptTokens = 0;
     private completionTokens = 0;
     private readonly byAgent: Record<string, number> = {};
-    private readonly byTier: Record<ModelTier, number> = { guard: 0, slm: 0, llm: 0 };
+    private readonly byTier: Record<ModelTier, number> = { guard: 0, slm: 0, llm: 0, vision: 0, cloud: 0 };
 
     constructor(
         private readonly pricingPer1kUsd: Record<ModelTier, number>,

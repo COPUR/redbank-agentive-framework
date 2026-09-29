@@ -1,6 +1,6 @@
 {
   "name": "redbank-agentive-framework-monorepo",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "RedBank Agentive-Architecture-Framework: a Zero-Trust, AI-native multi-agent monorepo for engineering, orchestrating and validating core-banking architectures.",
   "license": "UNLICENSED",
@@ -24,6 +24,7 @@
     "start:orchestrator": "npm run build && AGENT_MODE=serve node apps/temporal-orchestrator/dist/main.js",
     "start:portal": "sh apps/storyboard-ui/serve.sh",
     "docs:diagrams": "sh docs/diagrams/render.sh",
+    "db:migrate": "npm run build && node packages/shared-core/dist/cli/migrate.js --dir data/migrations --seed data/seed_regulations.sql",
     "demo:orchestrator": "npm run build && node apps/temporal-orchestrator/dist/main.js",
     "demo:gateway": "npm run build && node apps/agent-gateway/dist/main.js",
     "test:e2e": "npm run build && node --test \"tools/e2e/dist/**/*.test.js\"",

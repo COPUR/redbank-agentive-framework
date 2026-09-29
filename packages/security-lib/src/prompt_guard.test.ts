@@ -52,7 +52,7 @@ describe('LlmPromptGuard and CompositePromptGuard', () => {
             { name: 'unsafe', tier: 'guard', when: /jailbreak/i, respond: 'unsafe\nS13' },
             { name: 'safe', tier: 'guard', when: /.*/, respond: 'safe' }
         ]);
-        const costs = new CostLedger({ guard: 0.05, slm: 0.05, llm: 0.4 });
+        const costs = new CostLedger({ guard: 0.05, slm: 0.05, llm: 0.4, vision: 0.4, cloud: 3 });
         const guard = new LlmPromptGuard({ provider, agentId: 'gateway', costs });
 
         const unsafe = await guard.inspect('subtle jailbreak attempt');

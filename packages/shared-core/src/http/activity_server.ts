@@ -19,6 +19,8 @@ export interface ActivityServerOptions {
     /** Reported in responses and /healthz. */
     agentId: string;
     describe?: () => Record<string, string>;
+    /** Extra routes the worker exposes besides its activities (webhooks, callbacks). */
+    routes?: (router: JsonRouter) => void;
     maxBodyBytes?: number;
     publicUrl?: string;
     now?: () => number;
@@ -30,6 +32,7 @@ export interface ActivityServerOptions {
  *
  *   GET  /healthz                   liveness + the activity names served
  *   POST /v1/activities/:name       execute one activity (service-token authenticated)
+ *   (+ any routes the agent adds, e.g. a webhook receiver)
  *
  * Errors thrown by an activity are reported as 500 `ACTIVITY_FAILED` (retryable
  * by the caller — activities are idempotent by contract) except contract
@@ -75,5 +78,6 @@ export function createActivityServer(options: ActivityServerOptions): Server {
         }
     });
 
+    options.routes?.(router);
     return createJsonServer({ router, logger: options.logger, name: options.agentId, maxBodyBytes: options.maxBodyBytes, publicUrl: options.publicUrl });
 }

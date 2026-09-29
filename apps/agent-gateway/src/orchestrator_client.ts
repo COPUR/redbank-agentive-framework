@@ -58,12 +58,10 @@ export class OrchestratorClient implements IntentDispatcher, ApprovalSink, Workf
 
     async dispatch(envelope: IntentEnvelope): Promise<DispatchResult> {
         const workflowId = `wf-${envelope.intentId}`;
+        // Attachments travel inside the workflow input (the gateway only admits them with an object payload).
+        const input = envelope.attachments?.length && typeof envelope.payload === 'object' && envelope.payload !== null ? { ...(envelope.payload as Record<string, unknown>), attachments: envelope.attachments } : envelope.payload;
         try {
-            const response = await this.client.post(
-                '/v1/workflows',
-                { workflow: envelope.intent, input: envelope.payload, workflowId },
-                StartResponseSchema
-            );
+            const response = await this.client.post('/v1/workflows', { workflow: envelope.intent, input, workflowId }, StartResponseSchema);
             this.options.logger?.info(`[Gateway] Intent '${envelope.intent}' accepted by the orchestrator → workflow ${response.workflowId} (${response.state.status})`, { jkt: envelope.submittedBy.jkt });
             return { accepted: true, workflowId: response.workflowId };
         } catch (error) {

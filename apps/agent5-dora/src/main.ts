@@ -1,16 +1,17 @@
 import { bootstrapAgent, Topics } from '@redbank/shared-core';
 import { Sanitizer } from '@redbank/security-lib';
-import { createActivities, selectIssueTracker } from './activities';
+import { createActivities, selectIssueTracker, subscribeToCdc } from './activities';
 import { DoraAgent } from './agent';
 import { DebtCalculator } from './debt_calculator';
 import { demoEvent, healthyEvent, mockRules } from './fixtures';
 
 /**
- * Agent 5 entry point. In a deployment the agent subscribes to the CMDB CDC
- * topic; the demo publishes two events on the in-memory bus and lets the same
- * subscription handle them. `AGENT_MODE=serve` exposes `agent5.assessTechDebt`.
+ * Agent 5 entry point. `AGENT_MODE=serve` exposes `agent5.assessTechDebt` and
+ * subscribes to the CMDB CDC topic (Kafka REST in live mode) so every change is
+ * assessed as it arrives; the demo publishes two events on the in-memory bus and
+ * lets the same subscription handle them.
  */
-bootstrapAgent({ agentId: 'agent5-dora', mockRules, redactor: Sanitizer.maskPii, activities: createActivities }, async (runtime) => {
+bootstrapAgent({ agentId: 'agent5-dora', mockRules, redactor: Sanitizer.maskPii, activities: createActivities, background: subscribeToCdc }, async (runtime) => {
     const agent = new DoraAgent({
         cognitive: runtime.cognitive,
         debt: new DebtCalculator(runtime.logger),

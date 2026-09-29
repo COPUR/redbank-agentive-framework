@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { ZodError } from 'zod';
 import type { ActivityExecutor, ActivityHandlers, ActivityResult, EventBus, Logger } from '@redbank/shared-core';
-import { errorMessage, LocalActivityExecutor, metrics, Topics, WorkflowInputError, WorkflowNotFoundError, WorkflowStateError } from '@redbank/shared-core';
+import { ActivityExecutionError, ConfigError, errorMessage, LocalActivityExecutor, metrics, Topics, WorkflowInputError, WorkflowNotFoundError, WorkflowStateError } from '@redbank/shared-core';
 import type { StateStore } from './state_store';
-import { summarise, type ChildOutcome, type WorkflowDefinition, type WorkflowSignal, type WorkflowState, type WorkflowSummary } from './workflow';
+import { summarise, type ChildOutcome, type RetryPolicy, type WorkflowDefinition, type WorkflowSignal, type WorkflowState, type WorkflowSummary } from './workflow';
 
 const transitions = metrics.counter('workflow_transitions_total', 'Workflow state transitions', ['workflow', 'status']);
 const stepSeconds = metrics.histogram('workflow_step_duration_seconds', 'Activity execution time as seen by the orchestrator', ['workflow', 'step', 'outcome']);
 const signals = metrics.counter('workflow_signals_total', 'Signals delivered to suspended workflows', ['workflow', 'type']);
+const retries = metrics.counter('workflow_step_retries_total', 'Activity executions retried by the orchestrator', ['workflow', 'step']);
 
 export interface DurableRuntimeDeps {
     store: StateStore;
@@ -16,8 +18,12 @@ export interface DurableRuntimeDeps {
     events?: EventBus;
     /** Reject approval signals whose evidence is not verified (set in live mode). */
     requireVerifiedApprovals?: boolean;
+    /** Retry policy for steps that do not define their own (default: no retries). */
+    defaultRetry?: RetryPolicy;
     now?: () => Date;
     idGenerator?: () => string;
+    /** Injectable delay for retry backoff (tests). */
+    sleep?: (ms: number) => Promise<void>;
 }
 
 export interface RunOptions {
@@ -183,8 +189,11 @@ export class DurableWorkflowRuntime {
         state.outputs[step.name] = { approval: signal.decision };
         state.awaiting = undefined;
 
-        if (!signal.decision.approved) {
+        if (!signal.decision.approved && step.onDenied !== 'continue') {
             return this.halt(state, `${step.name}: denied by ${signal.decision.approver}${signal.decision.comment ? ` (${signal.decision.comment})` : ''}`, expectedRevision);
+        }
+        if (!signal.decision.approved) {
+            this.deps.logger.info(`[Workflow] ${workflowId} step '${step.name}' answered "no" by ${signal.decision.approver}; the workflow continues with that answer`);
         }
         state.status = 'RUNNING';
         state.currentStep += 1;
@@ -240,7 +249,7 @@ export class DurableWorkflowRuntime {
             const stepStarted = Date.now();
             let result: ActivityResult;
             try {
-                result = await this.executor.execute(activityName, {
+                result = await this.executeWithRetry(activityName, step.retry ?? this.deps.defaultRetry, state, step.name, {
                     workflowId: state.workflowId,
                     step: step.name,
                     input: step.input ? step.input(state.input, state.outputs, { workflowId: state.workflowId }) : state.input,
@@ -281,6 +290,30 @@ export class DurableWorkflowRuntime {
         await this.publish(state, 'workflow.completed');
         await this.notifyParent(state, definition);
         return state;
+    }
+
+    /**
+     * Runs an activity under the step's retry policy. Only retryable failures are retried
+     * (worker 5xx, timeouts, dropped connections); an input the worker rejected, an unknown
+     * activity or a configuration error fails at once. Activities are idempotent by contract.
+     */
+    private async executeWithRetry(activityName: string, policy: RetryPolicy | undefined, state: WorkflowState, stepName: string, ctx: Parameters<ActivityExecutor['execute']>[1]): Promise<ActivityResult> {
+        const maxAttempts = Math.max(1, policy?.maxAttempts ?? 1);
+        const initial = policy?.initialDelayMs ?? 500;
+        const factor = policy?.backoffFactor ?? 2;
+        const cap = policy?.maxDelayMs ?? 30_000;
+        for (let attempt = 1; ; attempt += 1) {
+            try {
+                return await this.executor.execute(activityName, ctx);
+            } catch (error) {
+                if (attempt >= maxAttempts || !isRetryable(error)) throw error;
+                const delay = Math.min(cap, initial * factor ** (attempt - 1));
+                retries.inc({ workflow: state.workflow, step: stepName });
+                state.history.push({ at: this.now(), step: stepName, event: 'step-retried', detail: `attempt ${attempt}/${maxAttempts} failed: ${errorMessage(error)}` });
+                this.deps.logger.warn(`[Workflow] ${state.workflowId} step '${stepName}' attempt ${attempt}/${maxAttempts} failed (${errorMessage(error)}); retrying in ${delay} ms`);
+                await (this.deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms))))(delay);
+            }
+        }
     }
 
     private async halt(state: WorkflowState, reason: string, expectedRevision = state.revision): Promise<WorkflowState> {
@@ -380,6 +413,13 @@ export class DurableWorkflowRuntime {
     private now(): string {
         return (this.deps.now?.() ?? new Date()).toISOString();
     }
+}
+
+/** What a retry can fix: remote worker failures and unknown errors; not invalid input, unknown activities or configuration. */
+export function isRetryable(error: unknown): boolean {
+    if (error instanceof ActivityExecutionError) return error.retryable;
+    if (error instanceof ZodError || error instanceof ConfigError || error instanceof WorkflowInputError || error instanceof WorkflowStateError) return false;
+    return true;
 }
 
 function isExecutor(value: ActivityHandlers | ActivityExecutor): value is ActivityExecutor {

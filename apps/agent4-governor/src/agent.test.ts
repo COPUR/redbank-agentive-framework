@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { AutoApproveGateway, createRuntime, mockConfig, ScriptedLlmProvider, Topics, type ScriptedRule } from '@redbank/shared-core';
+import { AutoApproveGateway, createRuntime, messageText, mockConfig, ScriptedLlmProvider, Topics, type ScriptedRule } from '@redbank/shared-core';
 import { GovernorAgent } from './agent';
 import { StrategicDecisionHelper } from './decision_matrix';
 import { demoRequest, mockRules } from './fixtures';
@@ -20,7 +20,7 @@ describe('GovernorAgent', () => {
         const result = await agent.run(demoRequest);
 
         assert.equal(provider.calls.length, 2, 'first answer violated the 1..3 score contract');
-        assert.match(provider.calls[1].messages.at(-1)!.content, /customBuild\.sovereignty/);
+        assert.match(messageText(provider.calls[1].messages.at(-1)!), /customBuild\.sovereignty/);
         assert.equal(result.matrix.decision, 'BUILD_CUSTOM');
         assert.equal(result.matrix.buildScore.toFixed(2), '2.75');
         assert.equal(result.matrix.buyScore.toFixed(2), '1.70');

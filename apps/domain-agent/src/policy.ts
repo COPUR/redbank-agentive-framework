@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { DomainProfile, RiskLevel } from '@redbank/shared-core';
+import type { BoundaryAnalysis, DomainProfile, RiskLevel } from '@redbank/shared-core';
 import { normaliseFieldName, riskRank } from '@redbank/shared-core';
 import type { Field, PolicyAdjustment, ServiceBlueprint, ServiceDesign, ServiceRequest } from './schemas';
 
@@ -13,7 +13,7 @@ import type { Field, PolicyAdjustment, ServiceBlueprint, ServiceDesign, ServiceR
 const PAN_LIKE = new Set(['pan', 'cardnumber', 'primaryaccountnumber']);
 const SECRET_LIKE = new Set(['accesstoken', 'refreshtoken', 'password', 'secret', 'apikey']);
 
-export function applyDomainPolicy(proposal: ServiceDesign, profile: DomainProfile, request: ServiceRequest, now: () => Date = () => new Date()): ServiceBlueprint {
+export function applyDomainPolicy(proposal: ServiceDesign, profile: DomainProfile, request: ServiceRequest, now: () => Date = () => new Date(), analysis?: BoundaryAnalysis): ServiceBlueprint {
     const design: ServiceDesign = structuredClone(proposal);
     const adjustments: PolicyAdjustment[] = [];
     const note = (rule: string, detail: string, severity: PolicyAdjustment['severity'] = 'warning') => adjustments.push({ rule, detail, severity });
@@ -125,7 +125,8 @@ export function applyDomainPolicy(proposal: ServiceDesign, profile: DomainProfil
         pciScope: profile.pciScope,
         regulations: profile.regulations,
         fingerprint: fingerprintOf(design),
-        designedAt: now().toISOString()
+        designedAt: now().toISOString(),
+        ...(analysis ? { analysis } : {})
     };
 }
 

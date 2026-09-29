@@ -95,6 +95,16 @@ describe('loadConfig', () => {
         );
     });
 
+    it('enables the cloud escalation tier only with an endpoint and a model, and prices it separately', () => {
+        assert.equal(loadConfig({}).inference.cloud, undefined);
+        assert.throws(() => loadConfig({ CLOUD_LLM_ALLOWED: 'true' }), /CLOUD_LLM_ALLOWED=true needs CLOUD_LLM_BASE_URL and CLOUD_LLM_MODEL/);
+        assert.equal(loadConfig({ CLOUD_LLM_BASE_URL: 'https://api.example.com/v1', CLOUD_LLM_MODEL: 'frontier-1' }).inference.cloud, undefined, 'never on without the explicit switch');
+        const config = loadConfig({ CLOUD_LLM_ALLOWED: 'true', CLOUD_LLM_BASE_URL: 'https://api.example.com/v1/', CLOUD_LLM_MODEL: 'frontier-1', CLOUD_LLM_API_KEY: 'sk-test', PRICE_PER_1K_CLOUD: '6' });
+        assert.deepEqual(config.inference.cloud, { baseUrl: 'https://api.example.com/v1', apiKey: 'sk-test', model: 'frontier-1' });
+        assert.equal(config.pricingPer1kUsd.cloud, 6);
+        assert.equal(loadConfig({}).pricingPer1kUsd.cloud, 3);
+    });
+
     it('provides a silent mock configuration for tests', () => {
         const config = mockConfig({ agentId: 'x' });
         assert.equal(config.mode, 'mock');

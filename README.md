@@ -8,13 +8,17 @@ one cognitive core in which a model only ever produces **Zod-validated JSON** an
 executes every side effect (the *Deterministic Sandwich*). The design targets CBUAE data-residency
 obligations and PCI-DSS v4.
 
-> **Status: reference implementation, version 2.2.0.** Everything in this repository builds, runs
+> **Status: first deployable release, version 2.3.0.** Everything in this repository builds, runs
 > and is covered by tests in two modes. In **mock mode** (the default) every external boundary —
-> inference, embeddings, approvals, events, containment — is served by an in-process adapter, so the
-> whole fleet runs offline with no GPU, as one process (`npm test`) or as fourteen services
-> (`docker compose up`). In **live mode** the cognitive core talks to an OpenAI-compatible inference
-> endpoint (vLLM), pgvector, Slack, Jama, Jira, the Kafka REST proxy and the Kubernetes/Istio APIs;
-> the durable runtime is an interim implementation of the Temporal.io model.
+> inference, embeddings, approvals, events, containment, source control — is served by an in-process
+> adapter, so the whole fleet runs offline with no GPU, as one process (`npm test`) or as fourteen
+> services (`docker compose up`). In **live mode** the cognitive core talks to an OpenAI-compatible
+> inference endpoint (vLLM or SGLang), PostgreSQL + pgvector, Slack, Jama, Jira (REST and webhooks),
+> GitHub, the Kafka REST proxy and the Kubernetes/Istio APIs, and is delivered through ArgoCD with
+> secrets from AWS Secrets Manager; the durable runtime is an interim implementation of the Temporal.io
+> model. Models are grounded in each domain's ubiquitous language — embedded in a vector index, matched
+> to every request, and used to detect and correct hallucinations before a human is asked — and
+> inference is local first, with an optional, off-by-default cloud escalation tier.
 > [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) is the authoritative,
 > capability-by-capability account of what is real today and what is still target architecture.
 
@@ -24,15 +28,15 @@ obligations and PCI-DSS v4.
 
 | Component | Role |
 | :-- | :-- |
-| `apps/agent-gateway` | Cognitive ingress. Verifies RFC 9449 DPoP proofs, runs every payload through a prompt firewall (deterministic heuristics, then a Llama Guard classifier on the `guard` tier), starts the intent's workflow on the orchestrator, lets callers read their workflow and receives signed human-approval callbacks. |
+| `apps/agent-gateway` | Cognitive ingress. Verifies RFC 9449 DPoP proofs, rate-limits per client key, validates multimodal attachments, runs every payload (and every text attachment) through a prompt firewall (deterministic heuristics, then a Llama Guard classifier on the `guard` tier), starts the intent's workflow on the orchestrator, lets callers read their workflow, receives signed human-approval callbacks and describes itself at `/openapi.json`. |
 | `apps/temporal-orchestrator` | Stateful intent workflows behind an HTTP API. Steps run as activities on the agents (over HTTP in serve mode); a step can *suspend* the workflow (human-in-the-loop, or waiting for child workflows) and the state is persisted so that a different process can resume it later. Temporal.io is the target runtime; the interim runtime is file-backed. |
-| `apps/agent1-ingestion` | Ingests Jira PRDs, masks PII, infers the owning BIAN domain on the LLM tier and synchronises a Requirements Traceability Matrix row with Jama. |
-| `apps/agent2-topographer` | Compute-aware routing in practice: extracts data topologies on the SLM tier, reasons about bounded-context splits on the LLM tier, generates database-per-service DDL deterministically. |
-| `apps/agent3-scoper` | Regulatory enforcer. Deterministic rules plus a model verdict produce a Targeted Risk Analysis; violations halt the pipeline, CRITICAL ones trigger the autonomous kill switch against the originating agent. |
+| `apps/agent1-ingestion` | Ingests Jira PRDs (activity or signed Jira webhook), masks PII, infers the owning BIAN domain on the LLM tier and synchronises a Requirements Traceability Matrix row with Jama. |
+| `apps/agent2-topographer` | Compute-aware routing in practice: reads attached architecture diagrams on the vision tier, extracts data topologies on the SLM tier, reasons about bounded-context splits on the LLM tier (grounded in the extracted inventory), generates database-per-service DDL and a Mermaid context map deterministically. |
+| `apps/agent3-scoper` | Regulatory enforcer. Deterministic rules, the rules retrieved from the regulatory corpus and a citation-grounded model verdict produce a Targeted Risk Analysis; violations halt the pipeline, CRITICAL ones trigger the autonomous kill switch against the originating agent. |
 | `apps/agent4-governor` | Build-vs-Buy governance. Model-scored, code-decided (ARB weights), human-approved: HIGH-risk builds suspend for a Slack-signed approval. |
-| `apps/agent5-dora` | DORA auditor. Consumes CMDB change events, scores a Technical Debt Index, assigns Tech Radar rings and raises refactoring epics. |
-| `apps/domain-agent` | Domain developer agents: `accounts`, `cards`, `payments`, `lending`, `customer`, `ledger`, `open-finance`. The model proposes a service design; the domain policy repairs it (PAN tokenised, SAD never stored, exposure and residency enforced); a deterministic generator emits a reviewable microservice scaffold (OpenAPI, AsyncAPI, SQL migration, TypeScript skeleton, tests, Dockerfile, CI, Kustomize with Istio STRICT). |
-| `packages/shared-core` | The cognitive core: ports, adapters, `CognitiveClient` (cache → routing → JSON-schema prompt → Zod validation → self-healing retry), `SemanticCache`, `CostLedger`, `HitlManager`, the activity contract and HTTP toolkit, the domain catalogue, Prometheus metrics, configuration and the composition root. |
+| `apps/agent5-dora` | DORA auditor. Consumes CMDB change events (activity or the CDC topic), scores a Technical Debt Index, assigns Tech Radar rings and raises refactoring epics. |
+| `apps/domain-agent` | Domain developer agents: `accounts`, `cards`, `payments`, `lending`, `customer`, `ledger`, `open-finance`. Learning and analysis skills grow the domain's ubiquitous language and map the bounded context; the vocabulary index hands the model the terms the request is about; the model proposes a service design grounded in the request and the language (near misses corrected with the canonical term, unknowns reviewed by a human); the domain policy repairs it (PAN tokenised, SAD never stored, exposure and residency enforced); a deterministic generator emits a reviewable microservice scaffold (OpenAPI, AsyncAPI, SQL migration, TypeScript skeleton, tests, Dockerfile, CI, Kustomize with Istio STRICT) that is opened as a pull request. |
+| `packages/shared-core` | The cognitive core: ports, adapters, `CognitiveClient` (cache → routing → prefill + JSON-schema prompt → Zod validation → grounding → self-healing retry → local-first cascade), `SemanticCache`, `CostLedger`, `HitlManager`, the knowledge layer (ubiquitous language, skills, vocabulary vector index, regulatory corpus), the activity contract and HTTP toolkit (rate limiter, Git provider), the domain catalogue, Prometheus metrics, configuration and the composition root. |
 | `packages/security-lib` | Zero-Trust guards: PII sanitiser (Luhn / mod-97 validated), prompt guard, DPoP verification, kill switch over Istio/Kubernetes/Kafka/vector-store ports. |
 | `apps/storyboard-ui` | Static executive portal (storyboard) for ARB/CAB and presales audiences. |
 
@@ -43,10 +47,12 @@ The three ideas that make non-deterministic models safe to run against Tier-1 ba
 1. **Deterministic Sandwich.** Inputs are validated with Zod and stripped of PII before any inference; the model
    receives the JSON Schema of the exact object it must return; the response is parsed and validated; only the
    validated object reaches business code, which owns every rule and side effect.
-2. **Self-healing inference.** When a response is malformed or violates the contract, the rejected output and the
-   validator's issues are appended to the conversation and the model is asked again (bounded retries). Every
-   attempt is priced and attributed to the agent (FinOps ledger); repeated intents are served from a semantic
-   cache instead of the GPU.
+2. **Self-healing, grounded inference.** When a response is malformed, violates the contract, or names things
+   that exist in neither the request nor the domain's ubiquitous language, the rejected output and the issues —
+   including the nearest established term for a near miss — are appended to the conversation and the model is
+   asked again (bounded retries, local tiers first, an optional cloud tier last). Every attempt is priced and
+   attributed to the agent (FinOps ledger); repeated intents are served from a semantic cache instead of the
+   GPU; what still fails is put to a human, never accepted silently.
 3. **Humans and hard stops where they matter.** HIGH/CRITICAL decisions suspend until a human signs off through a
    verified channel; compliance violations halt the pipeline; a rogue agent is contained by revoking its mesh
    identity, scaling it to zero, severing its events and freezing its memory — with a report that never claims
@@ -66,14 +72,14 @@ git clone https://github.com/COPUR/redbank-agentive-framework.git
 cd redbank-agentive-framework
 npm install            # workspace dependencies (commit the generated package-lock.json)
 npm run build          # tsc -b: dependency-ordered build of every package and app
-npm test               # builds, then runs the whole node:test suite (188 tests, incl. the end-to-end fleet)
+npm test               # builds, then runs the whole node:test suite (277 tests, incl. the end-to-end fleet)
 ```
 
 Run the demos (each app runs its mock scenario end to end and prints a FinOps summary):
 
 ```bash
 npm run demo:agents                     # agents 1–5 and the seven domain agents (scaffolds land in .generated/)
-node apps/agent-gateway/dist/main.js    # starts the gateway, replays a benign intent, an injection and a forged proof
+node apps/agent-gateway/dist/main.js    # starts the gateway, replays a benign intent, a diagram attachment, injections and a forged proof
 node apps/temporal-orchestrator/dist/main.js   # suspends a workflow on approval, resumes it from a *new* runtime, then fans an estate out to domain workflows
 npm run start:portal                    # executive storyboard on http://localhost:3000
 ```
@@ -96,8 +102,9 @@ node apps/agent4-governor/dist/main.js
 ```
 
 `docker compose --profile infra up postgres` adds a PostgreSQL + pgvector instance with the migrations from
-`data/migrations` applied; `deploy/k8s` holds the Kustomize base and overlays for a cluster. See
-[docs/CONFIGURATION.md](docs/CONFIGURATION.md) for every variable.
+`data/migrations` applied (`npm run db:migrate` does the same against any `DATABASE_URL`); `deploy/k8s` holds
+the Kustomize base and overlays for a cluster and `deploy/argocd` the ArgoCD applications that deliver them.
+See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for every variable.
 
 ## 3. Repository layout
 
@@ -113,8 +120,9 @@ node apps/agent4-governor/dist/main.js
 │   ├── shared-core/         ports/, adapters/, cognitive/, http/, schema/, metrics.ts, config.ts, runtime.ts, bootstrap.ts
 │   └── security-lib/        sanitizer.ts, prompt_guard.ts, dpop.ts, kill_switch.ts, kill_switch_adapters.ts
 ├── tools/e2e/               end-to-end suite: gateway + orchestrator + 12 workers over HTTP in one process
-├── deploy/k8s/              Kustomize base (namespaces, mesh policy, network policy, RBAC) + mock/live overlays
-├── data/                    SQL migrations (semantic cache, regulatory corpus, memory freezes) and seeds
+├── deploy/k8s/              Kustomize base (namespaces, mesh policy, network policy, RBAC) + mock/live overlays (External Secrets)
+├── deploy/argocd/           ArgoCD AppProject and Applications (mock automated, live from a release tag)
+├── data/                    SQL migrations (semantic cache, regulatory corpus, memory freezes, glossary, vocabulary index) and seeds
 ├── docs/                    HLD, LLD, ADRs, status, configuration, glossary, decks; diagrams/ (Mermaid sources)
 ├── Dockerfile               multi-stage monorepo image, parameterised with --build-arg APP=<app>
 ├── docker-compose.yml       the whole fleet in serve mode (mock mode by default)
@@ -139,8 +147,8 @@ and a `demo` script that runs the mock scenario.
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Everyone | BIAN, BDAT, CDE, DPoP, FAPI 2.0, RTM, TDI, TRA … |
 | [docs/presentation_ARB.md](docs/presentation_ARB.md) · [docs/presentation_CAB.md](docs/presentation_CAB.md) | Boards | Review-board decks |
 | [docs/presales_PoC.md](docs/presales_PoC.md) · [docs/presales_RFP.md](docs/presales_RFP.md) | Presales | Proof-of-concept guide, RFP response matrix |
-| [deploy/k8s/README.md](deploy/k8s/README.md) | Operators | Kustomize deployment, namespaces, mesh and network policy |
-| [CHANGELOG.md](CHANGELOG.md) | Everyone | What changed in 2.2.0 and 2.1.0 |
+| [deploy/k8s/README.md](deploy/k8s/README.md) · [deploy/argocd/README.md](deploy/argocd/README.md) | Operators | Kustomize deployment, namespaces, mesh and network policy; ArgoCD delivery |
+| [CHANGELOG.md](CHANGELOG.md) | Everyone | What changed in 2.3.0, 2.2.0 and 2.1.0 |
 
 Diagrams are code: the Mermaid sources in `docs/diagrams/` are the single source of truth and
 `npm run docs:diagrams` renders the SVGs used by the documents and the portal.
@@ -164,7 +172,7 @@ Diagrams are code: the Mermaid sources in `docs/diagrams/` are the single source
   small interfaces; the tests for the existing adapters show the expected behaviour.
 * **Never put PII in fixtures without expecting it to be masked.** The tests assert that no card number, IBAN or
   e-mail from a fixture reaches a prompt.
-* **Versioning.** The software version is the root `package.json` version (2.2.0); the Architecture Codex carries
+* **Versioning.** The software version is the root `package.json` version (2.3.0); the Architecture Codex carries
   its own document revision.
 
 ---

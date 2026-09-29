@@ -3,21 +3,56 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { createRuntime, DOMAIN_IDS, domainProfile, inferDomainId, mockConfig, ScriptedLlmProvider, Topics, type DomainId } from '@redbank/shared-core';
+import {
+    createRuntime,
+    DOMAIN_IDS,
+    domainProfile,
+    inferDomainId,
+    InMemoryUbiquitousLanguage,
+    catalogueGlossary,
+    messageText,
+    mockConfig,
+    ScriptedLlmProvider,
+    Topics,
+    type CompletionRequest,
+    type DomainId,
+    type EmbeddingProvider,
+    type ScriptedRule
+} from '@redbank/shared-core';
 import { createDomainActivities } from './activities';
-import { DomainDeveloperAgent } from './agent';
+import { DomainDeveloperAgent, designIdentifiers, ungroundedTerms } from './agent';
 import { demoDesign, demoRequest, mockRules } from './fixtures';
+import type { ServiceDesign } from './schemas';
 import { ScaffoldGenerator } from './generator';
 import { applyDomainPolicy } from './policy';
 import { ServiceBlueprintSchema, ServiceDesignSchema } from './schemas';
 
 const fixedNow = () => new Date('2026-09-28T12:00:00Z');
 
-function build(domain: DomainId, outputDir?: string) {
-    const provider = new ScriptedLlmProvider(mockRules);
+function build(domain: DomainId, outputDir?: string, rules: ScriptedRule[] = mockRules, embeddings?: EmbeddingProvider) {
+    const provider = new ScriptedLlmProvider(rules);
     const runtime = createRuntime(mockConfig({ agentId: `domain-${domain}` }), { provider });
-    const agent = new DomainDeveloperAgent({ profile: domainProfile(domain), cognitive: runtime.cognitive, events: runtime.events, logger: runtime.logger, outputDir, now: fixedNow });
-    return { agent, runtime, provider };
+    const language = new InMemoryUbiquitousLanguage(catalogueGlossary(domain));
+    const agent = new DomainDeveloperAgent({ profile: domainProfile(domain), cognitive: runtime.cognitive, events: runtime.events, logger: runtime.logger, language, embeddings, outputDir, now: fixedNow });
+    return { agent, runtime, provider, language };
+}
+
+/** Stands in for a semantic embedding model: "possessor" means "holder", so cardPossessor lands next to Cardholder. */
+class ConceptEmbeddings implements EmbeddingProvider {
+    readonly name = 'concept-embeddings';
+    readonly dimensions = 128;
+    async embed(text: string): Promise<number[]> {
+        const vector = new Array<number>(this.dimensions).fill(0);
+        for (const raw of text.toLowerCase().split(/[^a-z0-9]+/)) {
+            if (raw.length < 2) continue;
+            const concept = raw === 'possessor' || raw === 'cardholder' ? 'holder' : raw;
+            let hash = 0x811c9dc5;
+            for (let i = 0; i < concept.length; i += 1) hash = Math.imul(hash ^ concept.charCodeAt(i), 0x01000193) >>> 0;
+            vector[hash % this.dimensions] += 1;
+        }
+        const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0)) || 1;
+        return vector.map((value) => value / norm);
+    }
 }
 
 describe('domain catalogue', () => {
@@ -151,18 +186,131 @@ describe('scaffold generator', () => {
 });
 
 describe('DomainDeveloperAgent', () => {
-    it('designs under the domain policy, masks PII before inference and publishes audit events', async () => {
-        const { agent, runtime, provider } = build('cards');
+    it('learns the language, analyses the boundaries and designs under the domain policy with PII masked', async () => {
+        const { agent, runtime, provider, language } = build('cards');
+        const before = (await language.terms('cards')).length;
         const result = await agent.design(demoRequest('cards'));
         assert.equal(result.blueprint.design.serviceName, 'cards-card-authorisation');
         assert.equal(result.blueprint.riskLevel, 'CRITICAL');
-        assert.equal(provider.calls.length, 1);
-        const prompt = provider.calls[0].messages.map((message) => message.content).join('\n');
-        assert.match(prompt, /^Domain: Cards \(cards\)/m);
-        assert.match(prompt, /PCI-DSS scope: CDE/);
-        assert.doesNotMatch(prompt, /platform\.lead@redbank\.local|AE07 0331/);
-        const history = (runtime.events as unknown as { history: Array<{ topic: string; type: string }> }).history;
-        assert.ok(history.some((event) => event.topic === Topics.AGENT_AUDIT && event.type === 'service.designed'));
+        assert.deepEqual(provider.calls.map((call) => [call.metadata.purpose, call.tier]), [['GlossaryExtraction', 'slm'], ['BoundaryAnalysis', 'llm'], ['ServiceDesign', 'llm']]);
+
+        // Learning skill: terms the requirement names entered the glossary, scoped to the bounded context.
+        assert.deepEqual(result.learned, { added: 3, updated: 0 });
+        const learned = (await language.terms('cards', { sources: ['learned'] })).map((term) => term.term);
+        assert.deepEqual(learned, ['auditable', 'Card Service (CDE)', 'database-per-service']);
+        assert.equal((await language.terms('cards')).length, before + 3);
+
+        // Analysis skill: the context map framed the design and travels with the blueprint.
+        assert.deepEqual(result.analysis?.owns, ['CardAccount', 'Authorisation']);
+        assert.deepEqual(result.blueprint.analysis, result.analysis);
+
+        // Prefill first, task last; PII never reaches any of the three prompts.
+        const design = provider.calls[2];
+        const system = messageText(design.messages[0]);
+        assert.match(system, /^# Domain knowledge: Cards \(cards\)/);
+        assert.match(system, /## Ubiquitous language/);
+        assert.match(system, /- database-per-service: Each microservice owns its schema/);
+        assert.match(system, /cards-pci-cde-scope/);
+        const user = messageText(design.messages[1]);
+        assert.match(user, /^Domain: Cards \(cards\)/m);
+        assert.match(user, /PCI-DSS scope: CDE/);
+        assert.match(user, /Boundary analysis of this context:\nOwns: CardAccount, Authorisation/);
+        const everything = provider.calls.flatMap((call) => call.messages.map(messageText)).join('\n');
+        assert.doesNotMatch(everything, /platform\.lead@redbank\.local|AE07 0331/);
+
+        // Grounding: every identifier of the demo design is in the requirement or the cards language.
+        assert.equal(result.grounding?.grounded, true);
+        assert.equal(result.grounding?.rejectedAttempts, 0);
+        assert.ok(designIdentifiers(result.blueprint.design).length > 20);
+
+        const history = (runtime.events as unknown as { history: Array<{ topic: string; type: string; payload: { grounded?: boolean } }> }).history;
+        const designed = history.find((event) => event.topic === Topics.AGENT_AUDIT && event.type === 'service.designed');
+        assert.equal(designed?.payload.grounded, true);
+        await runtime.close();
+    });
+
+    it('feeds an ungrounded design back to the model, then hands what persists to a human (never accepted silently)', async () => {
+        const hallucinating: ScriptedRule[] = [
+            ...mockRules.filter((rule) => rule.name !== 'design-cards'),
+            {
+                name: 'design-cards-hallucinating',
+                tier: 'llm',
+                when: /^Domain: Cards \(cards\)/m,
+                respond: (_text: string, request: CompletionRequest): ServiceDesign => {
+                    const design = demoDesign('cards');
+                    design.aggregates[0].fields.push({ name: 'loyaltyTier', type: 'string', classification: 'INTERNAL', required: false, protection: 'NONE' });
+                    if (request.metadata.attempt >= 2) design.aggregates[0].fields.push({ name: 'weatherForecast', type: 'string', classification: 'INTERNAL', required: false, protection: 'NONE' });
+                    return design;
+                }
+            }
+        ];
+        const { agent, runtime, provider, language } = build('cards', undefined, hallucinating);
+        const result = await agent.design(demoRequest('cards'));
+        assert.equal(result.attempts, 3, 'the design was retried with the grounding issues');
+        assert.equal(result.grounding?.grounded, false);
+        assert.equal(result.grounding?.rejectedAttempts, 2);
+        assert.deepEqual(ungroundedTerms(result.grounding), ['loyaltyTier', 'weatherForecast']);
+        assert.match(messageText(provider.calls[3].messages.at(-1)!), /'loyaltyTier' uses "loyalty", "tier", which appears in neither the requirement nor the Cards ubiquitous language/);
+        assert.ok(result.blueprint.design.aggregates[0].fields.some((field) => field.name === 'loyaltyTier'), 'the design is returned as proposed, flagged, for a human');
+
+        // The review accepted the terms: they enter the language as human terms and the scaffold is generated.
+        const generated = await agent.generate(result.blueprint, { acceptedTerms: ['loyaltyTier'], acceptedBy: 'slack:cab-chair' });
+        const human = await language.terms('cards', { sources: ['human'] });
+        assert.deepEqual(human.map((term) => [term.term, term.boundedContext]), [['loyaltyTier', 'Card Service (CDE)']]);
+        assert.match(human[0].definition, /by slack:cab-chair/);
+        assert.ok(generated.learned.added >= 1);
+        // The approved design's own names became domain vocabulary too.
+        const approved = await language.terms('cards', { sources: ['approved-design'] });
+        assert.ok(approved.some((term) => term.term === 'authoriseTransaction' && term.kind === 'command'));
+        assert.ok(approved.some((term) => term.term === 'TransactionAuthorised' && term.kind === 'event'));
+        await runtime.close();
+    });
+
+    it('hands the model the vocabulary matched to the request and corrects near-miss identifiers with the nearest canonical term', async () => {
+        const drifting: ScriptedRule[] = [
+            ...mockRules.filter((rule) => rule.name !== 'design-cards'),
+            {
+                name: 'design-cards-drifting',
+                tier: 'llm',
+                when: /^Domain: Cards \(cards\)/m,
+                respond: (_text: string, request: CompletionRequest): ServiceDesign => {
+                    const design = demoDesign('cards');
+                    // First attempt: the model invents its own word for an established concept.
+                    if (request.metadata.attempt === 1) design.aggregates[0].fields.push({ name: 'cardPossessor', type: 'string', classification: 'CONFIDENTIAL', required: true, protection: 'ENCRYPTED' });
+                    return design;
+                }
+            }
+        ];
+        const { agent, runtime, provider } = build('cards', undefined, drifting, new ConceptEmbeddings());
+        const result = await agent.design(demoRequest('cards'));
+
+        // Prompt matching: the request's own concepts were retrieved from the vector index and placed after the stable prefill.
+        assert.ok(result.matchedTerms.length > 0, 'terms matched to the request');
+        assert.ok(result.matchedTerms.includes('CardAccount') && result.matchedTerms.includes('Card Service (CDE)'), result.matchedTerms.join(', '));
+        const system = messageText(provider.calls[2].messages[0]);
+        assert.match(system, /^# Domain knowledge: Cards \(cards\)/, 'stable prefill first');
+        const schemaAt = system.indexOf('JSON Schema:');
+        const contextAt = system.indexOf('## Vocabulary relevant to this request');
+        assert.ok(schemaAt > 0 && contextAt > schemaAt, 'request-specific vocabulary comes last, after the schema');
+
+        // Semantic grounding: the drift was corrected in one retry with the canonical term, no human needed.
+        assert.equal(result.attempts, 2);
+        assert.equal(result.grounding?.grounded, true);
+        assert.equal(result.grounding?.rejectedAttempts, 1);
+        assert.match(messageText(provider.calls[3].messages.at(-1)!), /'cardPossessor' is not in the requirement nor the Cards ubiquitous language; the closest established term is 'Cardholder' \(role\) \(similarity 0\.\d+\) — use it instead/);
+        assert.ok(!result.blueprint.design.aggregates[0].fields.some((field) => field.name === 'cardPossessor'));
+        await runtime.close();
+    });
+
+    it('discards terms a learning skill invents instead of recording them', async () => {
+        const inventing: ScriptedRule[] = [
+            { name: 'invents', tier: 'slm', when: /Extract the ubiquitous language/, respond: { terms: [{ term: 'Card Service (CDE)', kind: 'concept', definition: 'named', aliases: [], confidence: 0.9 }, { term: 'Quantum ledger', kind: 'concept', definition: 'invented', aliases: [], confidence: 0.9 }], invariants: [] } },
+            ...mockRules.filter((rule) => rule.name !== 'learn-ubiquitous-language')
+        ];
+        const { agent, runtime, language } = build('cards', undefined, inventing);
+        const result = await agent.design(demoRequest('cards'));
+        assert.deepEqual(result.learned, { added: 1, updated: 0 });
+        assert.equal((await language.terms('cards')).some((term) => term.term === 'Quantum ledger'), false);
         await runtime.close();
     });
 
@@ -170,7 +318,7 @@ describe('DomainDeveloperAgent', () => {
         const { agent, runtime } = build('accounts');
         await assert.rejects(agent.design(demoRequest('cards')), /accounts domain agent/);
         await assert.rejects(agent.design({ domain: 'accounts' }), /boundedContext/);
-        assert.throws(() => agent.generate({ nonsense: true }));
+        await assert.rejects(agent.generate({ nonsense: true }));
         await runtime.close();
     });
 
@@ -182,8 +330,12 @@ describe('DomainDeveloperAgent', () => {
             assert.equal(result.manifest.serviceName, 'payments-payment-order');
             assert.equal(result.writtenTo, join(dir, 'payments-payment-order'));
             assert.ok((await stat(join(dir, 'payments-payment-order', 'openapi.yaml'))).isFile());
-            const manifest = JSON.parse(await readFile(join(dir, 'payments-payment-order', 'scaffold.manifest.json'), 'utf8')) as { files: unknown[] };
-            assert.equal(manifest.files.length, 17);
+            const manifest = JSON.parse(await readFile(join(dir, 'payments-payment-order', 'scaffold.manifest.json'), 'utf8')) as { files: Array<{ path: string }> };
+            assert.equal(manifest.files.length, 19, 'the analysed design also documents its boundaries and context map');
+            assert.ok(manifest.files.some((file) => file.path === 'docs/BOUNDARIES.md') && manifest.files.some((file) => file.path === 'docs/CONTEXT_MAP.mmd'));
+            const contextMap = await readFile(join(dir, 'payments-payment-order', 'docs', 'CONTEXT_MAP.mmd'), 'utf8');
+            assert.match(contextMap, /^flowchart LR/);
+            assert.match(contextMap, /PaymentOrder/);
             await runtime.close();
         } finally {
             await rm(dir, { recursive: true, force: true });
@@ -196,8 +348,10 @@ describe('DomainDeveloperAgent', () => {
         assert.deepEqual(Object.keys(activities), ['customer.designService', 'customer.generateService', 'customer.developService']);
         const designed = (await activities['customer.designService']({ workflowId: 'wf-1', step: 'design', input: demoRequest('customer'), outputs: {} })) as { blueprint: { design: { serviceName: string } } };
         assert.equal(designed.blueprint.design.serviceName, 'customer-profile');
-        const generated = (await activities['customer.generateService']({ workflowId: 'wf-1', step: 'generate', input: { blueprint: designed.blueprint }, outputs: {} })) as { files: unknown[] };
-        assert.equal(generated.files.length, 18);
+        const generated = (await activities['customer.generateService']({ workflowId: 'wf-1', step: 'generate', input: { blueprint: designed.blueprint }, outputs: {} })) as { files: unknown[]; learned: { added: number } };
+        assert.equal(generated.files.length, 20);
+        assert.ok(generated.learned.added > 0, 'generating an approved design teaches the shared language');
+        assert.ok((await runtime.language.terms('customer', { sources: ['approved-design'] })).length > 0);
         await runtime.close();
     });
 });

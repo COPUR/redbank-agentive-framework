@@ -13,7 +13,7 @@ import { TraGenerator } from './tra_generator';
  */
 export function createActivities(runtime: Runtime): ActivityHandlers {
     const security = createSecurityRuntime(runtime, { useLlmGuard: false });
-    const agent = new ScoperAgent({ cognitive: runtime.cognitive, tra: new TraGenerator(runtime.logger), killSwitch: security.killSwitch, events: runtime.events, logger: runtime.logger });
+    const agent = new ScoperAgent({ cognitive: runtime.cognitive, tra: new TraGenerator(runtime.logger), killSwitch: security.killSwitch, events: runtime.events, logger: runtime.logger, corpus: runtime.regulatory });
     return new ActivityRegistry('agent3')
         .add('scanDesign', async (ctx) => {
             const result = await agent.run(ctx.input);

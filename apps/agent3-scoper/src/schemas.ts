@@ -18,6 +18,8 @@ export const ComplianceVerdictSchema = z.object({
     severity: z.enum(['NONE', ...RiskLevelSchema.options]),
     /** Which agent or author produced the offending design, if the LLD says so. */
     originAgentId: z.string().optional(),
+    /** Rules from the applicable regulations that support the verdict, cited as "<framework> <ruleRef>". */
+    citations: z.array(z.string().min(1).max(160)).max(12).default([]),
     rationale: z.string().optional()
 });
 export type ComplianceVerdict = z.infer<typeof ComplianceVerdictSchema>;

@@ -1,6 +1,6 @@
 # ADR 0002 — All inference on locally hosted models behind an OpenAI-compatible API
 
-**Status:** Accepted · **Date:** 2026-06-28
+**Status:** Accepted, amended by [ADR 0013](0013-vocabulary-vector-index-and-local-first-cascade.md) · **Date:** 2026-06-28
 
 ## Context
 
@@ -12,8 +12,12 @@ SDKs, evaluation harnesses) is built around the OpenAI API shape.
 
 Models are hosted on private GPU nodes in an air-gapped subnet and served by vLLM, which exposes an
 OpenAI-compatible API. The framework's only inference adapter (`OpenAiCompatibleLlmProvider`) speaks that API
-over plain `fetch` to a private base URL; there is no adapter for any SaaS model provider, and none will be
-added. Model choice per tier is configuration (`VLLM_MODEL_*`), not code.
+over plain `fetch` to a private base URL; there is no adapter for any SaaS model provider. Model choice per
+tier is configuration (`VLLM_MODEL_*`), not code.
+
+*Amendment (ADR 0013, 2.3.0):* an optional, off-by-default escalation tier on an external endpoint exists
+for requests the local tiers could not answer; it receives redacted text only, never images, and must be
+switched on per deployment. Leaving it off is this decision unchanged.
 
 ## Consequences
 

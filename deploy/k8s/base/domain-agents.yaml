@@ -29,13 +29,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: domain-accounts
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -46,8 +47,9 @@ spec:
             - { name: GENERATED_DIR, value: "" }
             - { name: REDBANK_DOMAIN, value: accounts }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -95,13 +97,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: domain-cards
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -112,8 +115,9 @@ spec:
             - { name: GENERATED_DIR, value: "" }
             - { name: REDBANK_DOMAIN, value: cards }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -161,13 +165,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: domain-payments
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -178,8 +183,9 @@ spec:
             - { name: GENERATED_DIR, value: "" }
             - { name: REDBANK_DOMAIN, value: payments }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -227,13 +233,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: domain-lending
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -244,8 +251,9 @@ spec:
             - { name: GENERATED_DIR, value: "" }
             - { name: REDBANK_DOMAIN, value: lending }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -293,13 +301,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: domain-customer
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -310,8 +319,9 @@ spec:
             - { name: GENERATED_DIR, value: "" }
             - { name: REDBANK_DOMAIN, value: customer }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -359,13 +369,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: domain-ledger
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -376,8 +387,9 @@ spec:
             - { name: GENERATED_DIR, value: "" }
             - { name: REDBANK_DOMAIN, value: ledger }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -425,13 +437,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: domain-open-finance
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/domain-agent:2.2.0
+          image: registry.redbank.local/redbank-agentive/domain-agent:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -442,8 +455,9 @@ spec:
             - { name: GENERATED_DIR, value: "" }
             - { name: REDBANK_DOMAIN, value: open-finance }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

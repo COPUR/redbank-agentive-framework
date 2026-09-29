@@ -408,13 +408,64 @@ export function demoDesign(domain: DomainId): ServiceDesign {
     return structuredClone(designs[domain]);
 }
 
-/** One scripted rule per domain, matched on the prompt's domain line. */
-export const mockRules: ScriptedRule[] = DOMAIN_IDS.map((domain) => ({
-    name: `design-${domain}`,
-    tier: 'llm',
-    when: new RegExp(`^Domain: [A-Za-z ]+ \\(${domain}\\)`, 'm'),
-    respond: designs[domain]
-}));
+/**
+ * Scripted rules: one design per domain (matched on the prompt's domain line), plus the
+ * learning and analysis skills the agent runs first. The extraction returns terms that
+ * appear in the input (a learning skill records, it does not invent); the analysis is
+ * derived from the domain's demo design so the design that follows is grounded in it.
+ */
+export const mockRules: ScriptedRule[] = [
+    {
+        name: 'learn-ubiquitous-language',
+        tier: 'slm',
+        when: /Extract the ubiquitous language this input introduces/,
+        respond: (userText: string) => {
+            const context = /Bounded context: "([^"]+)"/.exec(userText)?.[1] ?? 'Context';
+            const terms: Array<{ term: string; kind: string; definition: string; aliases: string[]; confidence: number }> = [
+                { term: context, kind: 'concept', definition: `The ${context} bounded context named in the requirement.`, aliases: [], confidence: 0.9 }
+            ];
+            if (/database-per-service/i.test(userText)) terms.push({ term: 'database-per-service', kind: 'policy', definition: 'Each microservice owns its schema; no shared database.', aliases: [], confidence: 0.8 });
+            if (/auditable/i.test(userText)) terms.push({ term: 'auditable', kind: 'policy', definition: 'Every state change is recorded with who, when and why.', aliases: ['audit trail'], confidence: 0.7 });
+            return { terms, invariants: /stays in the UAE/i.test(userText) ? ['All customer data stays in the UAE'] : [] };
+        }
+    },
+    ...DOMAIN_IDS.map(
+        (domain): ScriptedRule => ({
+            name: `analysis-${domain}`,
+            tier: 'llm',
+            when: (userText: string) => /Apply the analysis skills/.test(userText) && userText.includes(`of the ${DOMAIN_NAMES[domain]} domain`),
+            respond: () => {
+                const design = designs[domain];
+                return {
+                    owns: design.aggregates.map((aggregate) => aggregate.name),
+                    upstream: design.dependencies.map((dependency) => ({ context: dependency.service, relationship: dependency.kind === 'sync' ? 'customer-supplier' : 'published-language', purpose: dependency.purpose })),
+                    downstream: [],
+                    invariants: ['All customer data stays in the UAE', `${design.aggregates[0].name} is the aggregate root of every command`],
+                    integrationEvents: design.events.map((event) => event.name),
+                    risks: design.security.externalExposure ? ['External exposure: FAPI 2.0 sender constraining is mandatory'] : []
+                };
+            }
+        })
+    ),
+    ...DOMAIN_IDS.map(
+        (domain): ScriptedRule => ({
+            name: `design-${domain}`,
+            tier: 'llm',
+            when: new RegExp(`^Domain: [A-Za-z ]+ \\(${domain}\\)`, 'm'),
+            respond: designs[domain]
+        })
+    )
+];
+
+const DOMAIN_NAMES: Record<DomainId, string> = {
+    accounts: 'Accounts',
+    cards: 'Cards',
+    payments: 'Payments',
+    lending: 'Lending',
+    customer: 'Customer',
+    ledger: 'Ledger',
+    'open-finance': 'Open Finance'
+};
 
 const CONTEXTS: Record<DomainId, ServiceRequest['boundedContext']> = {
     accounts: { name: 'Account Service', databases: ['ORA-CORE-01'], isCde: false, migrationPattern: 'STRANGLER_FIG' },

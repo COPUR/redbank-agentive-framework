@@ -1,0 +1,41 @@
+# ArgoCD AppProject for the agentive framework: which repository may be deployed,
+# into which namespaces, and which cluster-scoped kinds the applications may
+# touch (namespaces, Istio mesh policies, the kill-switch RBAC of Agent 3).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: redbank-agentive
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: RedBank Agentive Framework (gateway, orchestrator, agent fleet)
+  sourceRepos:
+    - https://github.com/COPUR/redbank-agentive-framework.git
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: gateway }
+    - { server: https://kubernetes.default.svc, namespace: orchestration }
+    - { server: https://kubernetes.default.svc, namespace: agents }
+    - { server: https://kubernetes.default.svc, namespace: istio-system }
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRole }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRoleBinding }
+    - { group: external-secrets.io, kind: ClusterSecretStore }
+  namespaceResourceBlacklist:
+    - { group: "", kind: ResourceQuota }
+    - { group: "", kind: LimitRange }
+  roles:
+    - name: platform-engineering
+      description: Sync and roll back the mock and live applications
+      policies:
+        - p, proj:redbank-agentive:platform-engineering, applications, sync, redbank-agentive/*, allow
+        - p, proj:redbank-agentive:platform-engineering, applications, action/*, redbank-agentive/*, allow
+      groups:
+        - redbank:platform-engineering
+    - name: change-advisory-board
+      description: Read-only view for the CAB
+      policies:
+        - p, proj:redbank-agentive:change-advisory-board, applications, get, redbank-agentive/*, allow
+      groups:
+        - redbank:cab

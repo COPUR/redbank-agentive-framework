@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { z } from 'zod';
-import { ConfigError } from '../errors';
+import { ActivityExecutionError, ConfigError } from '../errors';
 import { silentLogger } from '../logger';
 import { ActivityRegistry, CompositeActivityExecutor, LocalActivityExecutor, halted, suspended, type ActivityContext } from '../ports/activities';
 import { HttpActivityInvoker, parseAgentEndpoints } from './activity_client';
@@ -77,9 +77,9 @@ describe('activity server + HTTP invoker', () => {
         assert.equal(anonymous.status, 401);
 
         const invoker = new HttpActivityInvoker({ endpoints: { agent9: base }, serviceToken: TOKEN, retries: 0 });
-        await assert.rejects(invoker.execute('agent9.unknown', ctx('s', {})), /UNKNOWN_ACTIVITY/);
-        await assert.rejects(invoker.execute('agent9.double', ctx('s', { amount: -1 })), /amount: .*\[ACTIVITY_INPUT_INVALID\]/);
-        await assert.rejects(invoker.execute('agent9.crash', ctx('s', {})), /inference endpoint down \[ACTIVITY_FAILED\]/);
+        await assert.rejects(invoker.execute('agent9.unknown', ctx('s', {})), (error: unknown) => error instanceof ActivityExecutionError && !error.retryable && /UNKNOWN_ACTIVITY/.test(error.message));
+        await assert.rejects(invoker.execute('agent9.double', ctx('s', { amount: -1 })), (error: unknown) => error instanceof ActivityExecutionError && !error.retryable && error.status === 422 && /amount: .*\[ACTIVITY_INPUT_INVALID\]/.test(error.message));
+        await assert.rejects(invoker.execute('agent9.crash', ctx('s', {})), (error: unknown) => error instanceof ActivityExecutionError && error.retryable && error.status === 500 && /inference endpoint down \[ACTIVITY_FAILED\]/.test(error.message));
         await assert.rejects(invoker.execute('agent1.x', ctx('s', {})), /No worker endpoint configured/);
 
         const badToken = new HttpActivityInvoker({ endpoints: { agent9: base }, serviceToken: 'not-the-right-token-1234', retries: 0 });

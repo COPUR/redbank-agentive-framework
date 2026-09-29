@@ -7,7 +7,8 @@ import { TopographyInputSchema } from './schemas';
 /**
  * Activities Agent 2 offers to the orchestrator (`AGENT_MODE=serve`).
  *
- *   agent2.proposeTopology   CMDB export → bounded contexts (CDE isolated) + DDL per context
+ *   agent2.proposeTopology   CMDB export (+ attached architecture diagrams) → bounded contexts (CDE isolated)
+ *                            + DDL per context + Mermaid context map
  */
 export function createActivities(runtime: Runtime): ActivityHandlers {
     const agent = new TopographerAgent({ cognitive: runtime.cognitive, schemas: new SchemaGenerator(runtime.logger), events: runtime.events, logger: runtime.logger });
@@ -21,9 +22,11 @@ export function createActivities(runtime: Runtime): ActivityHandlers {
                 estate: input.estateName,
                 boundedContexts,
                 ddl: result.ddl,
+                contextMap: result.contextMap,
                 estimatedMonthlyCostUsd: result.split.estimatedMonthlyCostUsd,
                 rationale: result.split.rationale,
                 extraction: result.extraction,
+                diagrams: result.diagrams,
                 costUsd: result.costUsd,
                 tiersUsed: result.tiersUsed
             };

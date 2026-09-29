@@ -1,0 +1,34 @@
+# Mock mode on a cluster: everything in-process, no GPU, no external systems.
+# Automated sync with prune and self-heal: the cluster always mirrors `master`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: redbank-agentive-mock
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: redbank-agentive
+  source:
+    repoURL: https://github.com/COPUR/redbank-agentive-framework.git
+    targetRevision: master
+    path: deploy/k8s/overlays/mock
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ApplyOutOfSyncOnly=true
+      - ServerSideApply=true
+      - PrunePropagationPolicy=foreground
+    retry:
+      limit: 5
+      backoff: { duration: 30s, factor: 2, maxDuration: 5m }
+  ignoreDifferences:
+    # The HPA/operators may adjust replicas; the orchestrator must stay at one (file-backed store).
+    - group: apps
+      kind: Deployment
+      name: agent-gateway
+      jsonPointers: [/spec/replicas]

@@ -2,6 +2,7 @@
 export { TopographerAgent } from './agent';
 export type { TopographerAgentDeps, TopographyInput, TopographyResult } from './agent';
 export { createActivities } from './activities';
-export { demoInput, mockRules } from './fixtures';
+export { renderContextMap } from './diagram';
+export { demoDiagram, demoInput, mockRules } from './fixtures';
 export { SchemaGenerator } from './schema_generator';
 export * from './schemas';

@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { Activity, ApprovalNotifier, ApprovalRequest } from '@redbank/shared-core';
-import { DOMAIN_IDS, halted, OrdinalScoreSchema, RiskLevelSchema } from '@redbank/shared-core';
+import { DOMAIN_IDS, halted, IntentAttachmentSchema, OrdinalScoreSchema, RiskLevelSchema } from '@redbank/shared-core';
 import type { WorkflowDefinition } from '../workflow';
-import { createLocalActivities, type BuildVsBuyOutcome, type LocalActivityDeps, type TopologyOutcome } from './local_activities';
+import { createLocalActivities, imageAttachmentsOf, type BuildVsBuyOutcome, type LocalActivityDeps, type TopologyOutcome } from './local_activities';
 
 export type { BuildVsBuyOutcome, LocalActivityDeps, TopologyOutcome } from './local_activities';
 export { createLocalActivities } from './local_activities';
@@ -54,7 +54,9 @@ export const ProvisionSovereignLedgerInputSchema = z.object({
             hasFapi2: z.boolean().optional(),
             hasMtls: z.boolean().optional()
         })
-        .default({})
+        .default({}),
+    /** Multimodal inputs admitted by the gateway: architecture diagrams of the estate go to Agent 2's vision tier. */
+    attachments: z.array(IntentAttachmentSchema).max(32).optional()
 });
 export type ProvisionSovereignLedgerInput = z.infer<typeof ProvisionSovereignLedgerInputSchema>;
 
@@ -80,7 +82,10 @@ export const ProvisionSovereignLedger: WorkflowDefinition = {
         {
             name: 'proposeTopology',
             activity: 'agent2.proposeTopology',
-            input: (input) => ({ estateName: (input as ProvisionSovereignLedgerInput).estate, cmdbExport: (input as ProvisionSovereignLedgerInput).cmdbExport })
+            input: (input) => {
+                const { estate, cmdbExport, attachments } = input as ProvisionSovereignLedgerInput;
+                return { estateName: estate, cmdbExport, diagrams: imageAttachmentsOf(attachments) };
+            }
         },
         {
             name: 'scanDesign',
@@ -146,6 +151,8 @@ export function createDemoActivities(deps: DemoActivityDeps): Record<string, Act
                     fingerprint: 'demo0000deadbeef',
                     designedAt: new Date().toISOString()
                 },
+                ungroundedTerms: [],
+                grounding: { grounded: true, issues: [] },
                 costUsd: 0,
                 cached: false,
                 attempts: 1

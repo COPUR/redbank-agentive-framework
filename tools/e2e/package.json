@@ -1,6 +1,6 @@
 {
   "name": "@redbank/e2e",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "End-to-end tests: gateway → orchestrator → agent workers over HTTP, in one process, mock mode.",
   "private": true,
   "main": "dist/index.js",

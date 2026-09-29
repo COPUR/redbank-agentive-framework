@@ -35,6 +35,21 @@ export interface StepDefinition {
     activity: string | ((workflowInput: unknown, outputs: Record<string, unknown>) => string);
     /** Builds the step input from the workflow input and previous outputs. Defaults to the workflow input. */
     input?: (workflowInput: unknown, outputs: Record<string, unknown>, meta: StepMeta) => unknown;
+    /**
+     * What a denied approval at this step means: `halt` (default) ends the workflow; `continue`
+     * records the decision as the step's output and moves on (a "no" that is an answer, not a veto).
+     */
+    onDenied?: 'halt' | 'continue';
+    /** Retry policy for failed activity executions (transport errors, worker crashes); no retries by default. */
+    retry?: RetryPolicy;
+}
+
+export interface RetryPolicy {
+    /** Total attempts including the first (>= 1). */
+    maxAttempts: number;
+    initialDelayMs?: number;
+    maxDelayMs?: number;
+    backoffFactor?: number;
 }
 
 /** Terminal outcome of a child workflow, delivered to the parent as a signal. */
@@ -61,7 +76,7 @@ export type WorkflowSignal = { type: 'approval'; decision: ApprovalDecision } | 
 export interface HistoryEntry {
     at: string;
     step?: string;
-    event: 'started' | 'step-started' | 'step-completed' | 'suspended' | 'resumed' | 'completed' | 'halted' | 'failed';
+    event: 'started' | 'step-started' | 'step-retried' | 'step-completed' | 'suspended' | 'resumed' | 'completed' | 'halted' | 'failed';
     detail?: string;
 }
 

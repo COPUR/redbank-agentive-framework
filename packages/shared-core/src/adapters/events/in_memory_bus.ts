@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from '../../logger';
-import type { DomainEvent, EventBus, EventHandler, PublishOptions, SubscribeOptions } from '../../ports/events';
+import { deadLetter, type DomainEvent, type EventBus, type EventHandler, type PublishOptions, type SubscribeOptions } from '../../ports/events';
+import { metrics } from '../../metrics';
 
 export interface InMemoryEventBusOptions {
     producer: string;
@@ -10,10 +11,12 @@ export interface InMemoryEventBusOptions {
     now?: () => Date;
 }
 
+const deadLetters = metrics.counter('events_dead_lettered_total', 'Events whose handler failed and were dead-lettered', ['bus', 'topic']);
+
 /**
  * Process-local `EventBus`. Handlers run in order and are awaited; a failing
- * handler is logged and does not stop delivery to the others. `history` lets
- * tests and demos inspect what was published.
+ * handler is logged, its event is dead-lettered, and delivery to the others
+ * continues. `history` lets tests and demos inspect what was published.
  */
 export class InMemoryEventBus implements EventBus {
     readonly name = 'in-memory-bus';
@@ -40,11 +43,13 @@ export class InMemoryEventBus implements EventBus {
         while (this.history.length > limit) this.history.shift();
 
         this.options.logger?.info(`[Event Bus] Published '${type}' to topic '${topic}'`, { key: options.key });
-        for (const handler of this.handlers.get(topic) ?? []) {
+        for (const handler of Array.from(this.handlers.get(topic) ?? [])) {
             try {
                 await handler(event as DomainEvent<unknown>);
             } catch (error) {
-                this.options.logger?.error(`[Event Bus] Handler for '${topic}' failed`, { error });
+                this.options.logger?.error(`[Event Bus] Handler for '${topic}' failed; event ${event.id} dead-lettered`, { error });
+                deadLetters.inc({ bus: this.name, topic });
+                await deadLetter(this, event as DomainEvent<unknown>, error, this.options.producer, this.options.now);
             }
         }
         return event;

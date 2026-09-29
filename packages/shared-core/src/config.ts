@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { ConfigError } from './errors';
 import { parseAgentEndpoints } from './http/activity_client';
 import type { LogLevel } from './logger';
-import type { ModelTier } from './ports/llm';
+import type { LocalModelTier, ModelTier } from './ports/llm';
+import type { RiskLevel } from './ports/approval';
 
 /**
  * Runtime configuration, loaded from environment variables and validated with Zod.
@@ -12,6 +13,9 @@ import type { ModelTier } from './ports/llm';
 
 export type RuntimeMode = 'mock' | 'live';
 export type StructuredOutputMode = 'none' | 'json_object' | 'json_schema';
+/** Inference engine behind the OpenAI-compatible endpoint; selects engine-specific request parameters. */
+export type InferenceEngine = 'vllm' | 'sglang' | 'generic';
+export type GitProviderKind = 'simulated' | 'github';
 /** `demo` runs the app's self-contained scenario and exits; `serve` keeps the process up as a network service. */
 export type AgentMode = 'demo' | 'serve';
 
@@ -20,15 +24,23 @@ export interface RuntimeConfig {
     agentId: string;
     logLevel: LogLevel;
     inference: {
+        engine: InferenceEngine;
         baseUrl: string;
         apiKey?: string;
-        models: Record<ModelTier, string>;
+        models: Record<LocalModelTier, string>;
+        /**
+         * Optional escalation tier on an external endpoint (ADR 0013). Present only when
+         * `CLOUD_LLM_ALLOWED=true`; the local tiers are always tried first.
+         */
+        cloud?: { baseUrl: string; apiKey?: string; model: string };
         embeddingModel?: string;
         /** Must match the configured embedding model (and the pgvector column). */
         embeddingDimensions: number;
         structuredOutput: StructuredOutputMode;
         timeoutMs: number;
         maxRetries: number;
+        /** Consecutive transport failures that open the circuit, and how long it stays open. */
+        circuitBreaker: { failures: number; resetMs: number };
     };
     /** USD per 1K tokens, per tier. Used for cost attribution, not billing. */
     pricingPer1kUsd: Record<ModelTier, number>;
@@ -43,6 +55,8 @@ export interface RuntimeConfig {
         slackSigningSecret?: string;
         autoApproveDelayMs: number;
         decisionTimeoutMs: number;
+        /** Risk level from which a human decision is required; lower levels are approved by policy. */
+        humanRequiredFrom: RiskLevel;
     };
     gateway: {
         port: number;
@@ -51,6 +65,10 @@ export interface RuntimeConfig {
         requireDpop: boolean;
         /** RFC 7638 thumbprints of the client keys allowed to call the gateway. Empty = any key (mock mode only). */
         allowedJkts: string[];
+        /** Token bucket per caller on the /v1 routes; `trustProxy` keys anonymous callers by the first X-Forwarded-For hop. */
+        rateLimit: { perMinute: number; burst: number; trustProxy: boolean };
+        /** Multimodal inputs accepted with an intent (count per intent, decoded bytes per attachment). */
+        attachments: { maxCount: number; maxBytes: number };
     };
     orchestrator: {
         stateDir: string;
@@ -66,8 +84,12 @@ export interface RuntimeConfig {
     integrations: {
         jama?: { baseUrl: string; token: string; projectId: number; itemTypeId: number; externalIdField?: string };
         jira?: { baseUrl: string; token: string };
+        /** Shared secret Jira signs its webhooks with (Agent 1's `/v1/webhooks/jira`). */
+        jiraWebhookSecret?: string;
         kubernetes?: { apiUrl: string; token: string; istioPolicyNamespace: string };
         kafka?: { restUrl: string; clusterId?: string; token?: string };
+        /** Source-control provider the orchestrator publishes generated scaffolds to. */
+        git: { provider: GitProviderKind; apiUrl: string; token?: string; repository?: string; baseBranch: string; pathPrefix: string };
     };
     /** Service-to-service wiring for the interim HTTP transport. */
     services: {
@@ -109,20 +131,30 @@ const EnvSchema = z.object({
     REDBANK_AGENT_ID: envString(z.string().optional()),
     LOG_LEVEL: envString(z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info')),
 
+    INFERENCE_ENGINE: envString(z.enum(['vllm', 'sglang', 'generic']).default('vllm')),
     VLLM_BASE_URL: envString(z.string().url().default('http://vllm.redbank.local:8000/v1')),
     VLLM_API_KEY: envString(z.string().optional()),
     VLLM_MODEL_LLM: envString(z.string().min(1).default('meta-llama/Llama-3.3-70B-Instruct')),
     VLLM_MODEL_SLM: envString(z.string().min(1).default('meta-llama/Llama-3.1-8B-Instruct')),
     VLLM_MODEL_GUARD: envString(z.string().min(1).default('meta-llama/Llama-Guard-3-8B')),
+    VLLM_MODEL_VISION: envString(z.string().min(1).default('meta-llama/Llama-3.2-11B-Vision-Instruct')),
     VLLM_MODEL_EMBEDDING: envString(z.string().optional()),
     VLLM_EMBEDDING_DIMENSIONS: envNumber(z.number().int().min(16).default(1_024)),
     VLLM_STRUCTURED_OUTPUT: envString(z.enum(['none', 'json_object', 'json_schema']).default('json_object')),
     VLLM_TIMEOUT_MS: envNumber(z.number().int().positive().default(60_000)),
     LLM_MAX_RETRIES: envNumber(z.number().int().min(1).max(10).default(3)),
+    LLM_CIRCUIT_BREAKER_FAILURES: envNumber(z.number().int().min(1).max(1_000).default(5)),
+    LLM_CIRCUIT_BREAKER_RESET_MS: envNumber(z.number().int().positive().max(3_600_000).default(30_000)),
+    CLOUD_LLM_ALLOWED: envBoolean(z.boolean().default(false)),
+    CLOUD_LLM_BASE_URL: envString(z.string().url().optional()),
+    CLOUD_LLM_API_KEY: envString(z.string().optional()),
+    CLOUD_LLM_MODEL: envString(z.string().min(1).optional()),
 
     PRICE_PER_1K_LLM: envNumber(z.number().nonnegative().default(0.4)),
     PRICE_PER_1K_SLM: envNumber(z.number().nonnegative().default(0.05)),
     PRICE_PER_1K_GUARD: envNumber(z.number().nonnegative().default(0.05)),
+    PRICE_PER_1K_VISION: envNumber(z.number().nonnegative().default(0.1)),
+    PRICE_PER_1K_CLOUD: envNumber(z.number().nonnegative().default(3)),
 
     SEMANTIC_CACHE_THRESHOLD: envNumber(z.number().min(0).max(1).default(0.95)),
     SEMANTIC_CACHE_TTL_MS: envNumber(z.number().int().positive().default(7 * 24 * 60 * 60 * 1_000)),
@@ -133,11 +165,17 @@ const EnvSchema = z.object({
     HITL_AUTO_APPROVE_DELAY_MS: envNumber(z.number().int().nonnegative().default(3_000)),
     // Bounded by the largest delay setTimeout accepts (2^31 - 1 ms ≈ 24.8 days).
     HITL_DECISION_TIMEOUT_MS: envNumber(z.number().int().positive().max(2_147_483_647).default(24 * 60 * 60 * 1_000)),
+    HITL_HUMAN_REQUIRED_FROM: envString(z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).default('HIGH')),
 
     GATEWAY_PORT: envNumber(z.number().int().min(0).max(65_535).default(8_080)),
     GATEWAY_PUBLIC_URL: envString(z.string().url().optional()),
     GATEWAY_REQUIRE_DPOP: envBoolean(z.boolean().default(true)),
     GATEWAY_ALLOWED_JKTS: envString(z.string().optional()),
+    GATEWAY_RATE_LIMIT_PER_MINUTE: envNumber(z.number().int().min(1).max(1_000_000).default(120)),
+    GATEWAY_RATE_LIMIT_BURST: envNumber(z.number().int().min(1).max(1_000_000).optional()),
+    GATEWAY_TRUST_PROXY: envBoolean(z.boolean().default(false)),
+    GATEWAY_MAX_ATTACHMENTS: envNumber(z.number().int().min(0).max(32).default(4)),
+    GATEWAY_MAX_ATTACHMENT_BYTES: envNumber(z.number().int().min(1_024).max(50_000_000).default(1_500_000)),
 
     WORKFLOW_STATE_DIR: envString(z.string().min(1).default('.state/workflows')),
     ORCHESTRATOR_PORT: envNumber(z.number().int().min(0).max(65_535).default(8_082)),
@@ -158,13 +196,20 @@ const EnvSchema = z.object({
     JAMA_EXTERNAL_ID_FIELD: envString(z.string().optional()),
     JIRA_BASE_URL: envString(z.string().url().optional()),
     JIRA_API_TOKEN: envString(z.string().optional()),
+    JIRA_WEBHOOK_SECRET: envString(z.string().min(8).optional()),
     KUBERNETES_API_URL: envString(z.string().url().optional()),
     KUBERNETES_TOKEN: envString(z.string().optional()),
     KUBERNETES_TOKEN_FILE: envString(z.string().optional()),
     ISTIO_POLICY_NAMESPACE: envString(z.string().min(1).default('istio-system')),
     KAFKA_REST_URL: envString(z.string().url().optional()),
     KAFKA_CLUSTER_ID: envString(z.string().optional()),
-    KAFKA_REST_TOKEN: envString(z.string().optional())
+    KAFKA_REST_TOKEN: envString(z.string().optional()),
+    GIT_PROVIDER: envString(z.enum(['simulated', 'github']).default('simulated')),
+    GIT_API_URL: envString(z.string().url().default('https://api.github.com')),
+    GIT_TOKEN: envString(z.string().optional()),
+    GIT_REPOSITORY: envString(z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'owner/name').optional()),
+    GIT_BASE_BRANCH: envString(z.string().min(1).default('main')),
+    GIT_SCAFFOLD_PATH: envString(z.string().regex(/^[A-Za-z0-9_./-]*$/).default('services'))
 });
 
 export type EnvInput = Partial<Record<keyof z.input<typeof EnvSchema>, string | undefined>>;
@@ -187,22 +232,28 @@ export function loadConfig(env: NodeJS.ProcessEnv | EnvInput = process.env, opti
     const e = parsed.data;
     const port = e.GATEWAY_PORT;
     const integrations = resolveIntegrations(e);
+    if (e.CLOUD_LLM_ALLOWED && !(e.CLOUD_LLM_BASE_URL && e.CLOUD_LLM_MODEL)) {
+        throw new ConfigError('Invalid configuration:\n  - CLOUD_LLM_ALLOWED=true needs CLOUD_LLM_BASE_URL and CLOUD_LLM_MODEL (the escalation tier of ADR 0013)');
+    }
 
     return {
         mode: e.REDBANK_MODE,
         agentId: e.REDBANK_AGENT_ID ?? options.defaultAgentId ?? 'redbank-agent',
         logLevel: e.LOG_LEVEL,
         inference: {
+            engine: e.INFERENCE_ENGINE,
             baseUrl: e.VLLM_BASE_URL.replace(/\/+$/, ''),
             apiKey: e.VLLM_API_KEY,
-            models: { llm: e.VLLM_MODEL_LLM, slm: e.VLLM_MODEL_SLM, guard: e.VLLM_MODEL_GUARD },
+            models: { llm: e.VLLM_MODEL_LLM, slm: e.VLLM_MODEL_SLM, guard: e.VLLM_MODEL_GUARD, vision: e.VLLM_MODEL_VISION },
+            cloud: e.CLOUD_LLM_ALLOWED ? { baseUrl: e.CLOUD_LLM_BASE_URL!.replace(/\/+$/, ''), apiKey: e.CLOUD_LLM_API_KEY, model: e.CLOUD_LLM_MODEL! } : undefined,
             embeddingModel: e.VLLM_MODEL_EMBEDDING,
             embeddingDimensions: e.VLLM_EMBEDDING_DIMENSIONS,
             structuredOutput: e.VLLM_STRUCTURED_OUTPUT,
             timeoutMs: e.VLLM_TIMEOUT_MS,
-            maxRetries: e.LLM_MAX_RETRIES
+            maxRetries: e.LLM_MAX_RETRIES,
+            circuitBreaker: { failures: e.LLM_CIRCUIT_BREAKER_FAILURES, resetMs: e.LLM_CIRCUIT_BREAKER_RESET_MS }
         },
-        pricingPer1kUsd: { llm: e.PRICE_PER_1K_LLM, slm: e.PRICE_PER_1K_SLM, guard: e.PRICE_PER_1K_GUARD },
+        pricingPer1kUsd: { llm: e.PRICE_PER_1K_LLM, slm: e.PRICE_PER_1K_SLM, guard: e.PRICE_PER_1K_GUARD, vision: e.PRICE_PER_1K_VISION, cloud: e.PRICE_PER_1K_CLOUD },
         cache: {
             similarityThreshold: e.SEMANTIC_CACHE_THRESHOLD,
             ttlMs: e.SEMANTIC_CACHE_TTL_MS,
@@ -212,7 +263,8 @@ export function loadConfig(env: NodeJS.ProcessEnv | EnvInput = process.env, opti
             slackWebhookUrl: e.SLACK_WEBHOOK_URL,
             slackSigningSecret: e.SLACK_SIGNING_SECRET,
             autoApproveDelayMs: e.HITL_AUTO_APPROVE_DELAY_MS,
-            decisionTimeoutMs: e.HITL_DECISION_TIMEOUT_MS
+            decisionTimeoutMs: e.HITL_DECISION_TIMEOUT_MS,
+            humanRequiredFrom: e.HITL_HUMAN_REQUIRED_FROM
         },
         gateway: {
             port,
@@ -222,7 +274,9 @@ export function loadConfig(env: NodeJS.ProcessEnv | EnvInput = process.env, opti
             allowedJkts: (e.GATEWAY_ALLOWED_JKTS ?? '')
                 .split(',')
                 .map((value) => value.trim())
-                .filter((value) => value.length > 0)
+                .filter((value) => value.length > 0),
+            rateLimit: { perMinute: e.GATEWAY_RATE_LIMIT_PER_MINUTE, burst: e.GATEWAY_RATE_LIMIT_BURST ?? e.GATEWAY_RATE_LIMIT_PER_MINUTE, trustProxy: e.GATEWAY_TRUST_PROXY },
+            attachments: { maxCount: e.GATEWAY_MAX_ATTACHMENTS, maxBytes: e.GATEWAY_MAX_ATTACHMENT_BYTES }
         },
         orchestrator: {
             stateDir: e.WORKFLOW_STATE_DIR,
@@ -244,7 +298,13 @@ export function loadConfig(env: NodeJS.ProcessEnv | EnvInput = process.env, opti
 
 function resolveIntegrations(e: z.infer<typeof EnvSchema>): RuntimeConfig['integrations'] {
     const problems: string[] = [];
-    const integrations: RuntimeConfig['integrations'] = {};
+    const integrations: RuntimeConfig['integrations'] = {
+        git: { provider: e.GIT_PROVIDER, apiUrl: e.GIT_API_URL.replace(/\/+$/, ''), token: e.GIT_TOKEN, repository: e.GIT_REPOSITORY, baseBranch: e.GIT_BASE_BRANCH, pathPrefix: e.GIT_SCAFFOLD_PATH.replace(/^\/+|\/+$/g, '') }
+    };
+    if (e.JIRA_WEBHOOK_SECRET) integrations.jiraWebhookSecret = e.JIRA_WEBHOOK_SECRET;
+    if (e.GIT_PROVIDER === 'github' && !(e.GIT_TOKEN && e.GIT_REPOSITORY)) {
+        problems.push('GIT_PROVIDER=github needs GIT_TOKEN and GIT_REPOSITORY (owner/name)');
+    }
 
     if (e.JAMA_BASE_URL || e.JAMA_API_TOKEN || e.JAMA_PROJECT_ID || e.JAMA_ITEM_TYPE_ID) {
         if (e.JAMA_BASE_URL && e.JAMA_API_TOKEN && e.JAMA_PROJECT_ID && e.JAMA_ITEM_TYPE_ID) {

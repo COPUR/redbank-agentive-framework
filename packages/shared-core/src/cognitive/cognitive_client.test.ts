@@ -6,7 +6,7 @@ import { HashingEmbeddingProvider } from '../adapters/embeddings/hashing_embeddi
 import { ScriptedLlmProvider, type ScriptedRule } from '../adapters/llm/scripted_llm';
 import { LlmOutputInvalidError, LlmTransportError } from '../errors';
 import { silentLogger } from '../logger';
-import type { CompletionRequest, LlmProvider } from '../ports/llm';
+import { messageText, type CompletionRequest, type LlmProvider } from '../ports/llm';
 import { CognitiveClient } from './cognitive_client';
 import { CostLedger } from './cost_ledger';
 import { SemanticCache } from './semantic_cache';
@@ -16,9 +16,9 @@ const VerdictSchema = z.object({
     flaggedViolations: z.array(z.string())
 });
 
-function harness(rules: ScriptedRule[], options: { withCache?: boolean; maxRetries?: number } = {}) {
-    const provider = new ScriptedLlmProvider(rules);
-    const costs = new CostLedger({ guard: 0.05, slm: 0.05, llm: 0.4 });
+function harness(rules: ScriptedRule[], options: { withCache?: boolean; maxRetries?: number; escalateTo?: 'cloud'; provider?: LlmProvider } = {}) {
+    const provider = options.provider ?? new ScriptedLlmProvider(rules);
+    const costs = new CostLedger({ guard: 0.05, slm: 0.05, llm: 0.4, vision: 0.4, cloud: 3 });
     const cache = options.withCache === false
         ? undefined
         : new SemanticCache(new InMemoryCacheStore(), new HashingEmbeddingProvider(64), { similarityThreshold: 0.95 });
@@ -29,9 +29,10 @@ function harness(rules: ScriptedRule[], options: { withCache?: boolean; maxRetri
         cache,
         logger: silentLogger,
         defaultMaxRetries: options.maxRetries ?? 3,
+        defaultEscalateTo: options.escalateTo,
         sleep: async () => undefined
     });
-    return { provider, costs, cache, client };
+    return { provider: provider as ScriptedLlmProvider, costs, cache, client };
 }
 
 describe('CognitiveClient', () => {
@@ -50,8 +51,8 @@ describe('CognitiveClient', () => {
         // The contract travels in the system prompt as JSON Schema.
         const system = provider.calls[0].messages[0];
         assert.equal(system.role, 'system');
-        assert.match(system.content, /"flaggedViolations"/);
-        assert.match(system.content, /"required"/);
+        assert.match(messageText(system), /"flaggedViolations"/);
+        assert.match(messageText(system), /"required"/);
         assert.deepEqual(provider.calls[0].responseFormat, { type: 'json_object' });
     });
 
@@ -73,11 +74,11 @@ describe('CognitiveClient', () => {
         assert.equal(secondAttempt.metadata.attempt, 2);
         // The rejected output and the reason for rejection are appended, not silently retried.
         const assistantEcho = secondAttempt.messages.find((m) => m.role === 'assistant');
-        assert.ok(assistantEcho && assistantEcho.content.includes('unterminated string'));
+        assert.ok(assistantEcho && messageText(assistantEcho).includes('unterminated string'));
         const correction = secondAttempt.messages[secondAttempt.messages.length - 1];
         assert.equal(correction.role, 'user');
-        assert.match(correction.content, /rejected by the validator/);
-        assert.match(correction.content, /Not valid JSON/);
+        assert.match(messageText(correction), /rejected by the validator/);
+        assert.match(messageText(correction), /Not valid JSON/);
         // Both attempts cost money and both are attributed.
         assert.equal(costs.totals().calls, 2);
     });
@@ -96,8 +97,8 @@ describe('CognitiveClient', () => {
 
         assert.equal(result.attempts, 2);
         const correction = provider.calls[1].messages.at(-1)!;
-        assert.match(correction.content, /isValid: Expected boolean, received string/);
-        assert.match(correction.content, /flaggedViolations: Required/);
+        assert.match(messageText(correction), /isValid: Expected boolean, received string/);
+        assert.match(messageText(correction), /flaggedViolations: Required/);
     });
 
     it('gives up with LlmOutputInvalidError after maxRetries and reports the last issues', async () => {
@@ -152,7 +153,7 @@ describe('CognitiveClient', () => {
         const store = new InMemoryCacheStore();
         const cache = new SemanticCache(store, new HashingEmbeddingProvider(256), { similarityThreshold: 0.8 });
         const provider = new ScriptedLlmProvider([{ name: 'v', when: /.*/, respond: { isValid: true, flaggedViolations: [] } }]);
-        const costs = new CostLedger({ guard: 0, slm: 0, llm: 0.4 });
+        const costs = new CostLedger({ guard: 0, slm: 0, llm: 0.4, vision: 0.4, cloud: 3 });
         const client = new CognitiveClient({ agentId: 'a', provider, costs, cache, logger: silentLogger, sleep: async () => undefined });
 
         const promptA = 'Evaluate the CDE access path for the card service and list the violations found';
@@ -185,7 +186,7 @@ describe('CognitiveClient', () => {
         };
         const cache = new SemanticCache(broken, new HashingEmbeddingProvider(64), { similarityThreshold: 0.9 });
         const provider = new ScriptedLlmProvider([{ name: 'v', when: /.*/, respond: { isValid: true, flaggedViolations: [] } }]);
-        const client = new CognitiveClient({ agentId: 'a', provider, costs: new CostLedger({ guard: 0, slm: 0, llm: 0 }), cache, logger: silentLogger, sleep: async () => undefined });
+        const client = new CognitiveClient({ agentId: 'a', provider, costs: new CostLedger({ guard: 0, slm: 0, llm: 0, vision: 0, cloud: 3 }), cache, logger: silentLogger, sleep: async () => undefined });
         const result = await client.askLlm('x', { schema: VerdictSchema, schemaName: 'V' });
         assert.equal(result.cached, false);
         assert.equal(result.attempts, 1);
@@ -207,7 +208,7 @@ describe('CognitiveClient', () => {
                 };
             }
         };
-        const costs = new CostLedger({ guard: 0.05, slm: 0.05, llm: 0.4 });
+        const costs = new CostLedger({ guard: 0.05, slm: 0.05, llm: 0.4, vision: 0.4, cloud: 3 });
         const client = new CognitiveClient({ agentId: 'a', provider: flaky, costs, logger: silentLogger, sleep: async () => undefined });
 
         const result = await client.askLlm('x', { schema: VerdictSchema, schemaName: 'V' });
@@ -224,12 +225,62 @@ describe('CognitiveClient', () => {
         await assert.rejects(client2.askLlm('x', { schema: VerdictSchema, schemaName: 'V' }), LlmTransportError);
     });
 
+    it('escalates once to the cloud tier with the correction history when the local tier keeps failing, and prices it as cloud', async () => {
+        const rules: ScriptedRule[] = [
+            { name: 'local-bad', tier: 'llm', when: 'CDE', respond: { isValid: true }, failFirst: { attempts: 99, mode: 'schema_violation', payload: { wrong: 1 } } },
+            { name: 'cloud-good', tier: 'cloud', when: 'CDE', respond: { isValid: false, flaggedViolations: ['CDE_DIRECT_ACCESS_DETECTED'] } }
+        ];
+        const { client, provider, costs } = harness(rules, { maxRetries: 2, escalateTo: 'cloud', withCache: false });
+
+        const result = await client.askLlm('CDE', { schema: VerdictSchema, schemaName: 'ComplianceVerdict' });
+
+        assert.equal(result.attempts, 3, 'two local attempts, one cloud attempt');
+        assert.equal(result.tier, 'cloud');
+        assert.deepEqual(result.escalated, { from: 'llm', to: 'cloud', reason: 'invalid' });
+        assert.deepEqual(provider.calls.map((call) => call.tier), ['llm', 'llm', 'cloud']);
+        const cloudCall = provider.calls[2];
+        assert.equal(cloudCall.messages.length, 6, 'system + prompt + two rejected outputs with their corrections');
+        assert.match(messageText(cloudCall.messages.at(-1)!), /was rejected by the validator/);
+        assert.ok(costs.totals().byTier.cloud > costs.totals().byTier.llm, 'the cloud attempt is priced at the cloud rate');
+
+        // The cascade is opt-out per call and off when no tier is configured.
+        await assert.rejects(client.askLlm('CDE', { schema: VerdictSchema, schemaName: 'ComplianceVerdict', escalateTo: false }), LlmOutputInvalidError);
+        const local = harness(rules, { maxRetries: 2, withCache: false });
+        await assert.rejects(local.client.askLlm('CDE', { schema: VerdictSchema, schemaName: 'ComplianceVerdict' }), LlmOutputInvalidError);
+        assert.deepEqual(local.provider.calls.map((call) => call.tier), ['llm', 'llm']);
+    });
+
+    it('does not escalate when the provider does not serve the escalation tier, and reports escalated answers that stay ungrounded', async () => {
+        const unsupported = new ScriptedLlmProvider([{ name: 'bad', tier: 'llm', when: /.*/, respond: { isValid: true }, failFirst: { attempts: 99, mode: 'schema_violation', payload: { wrong: 1 } } }]);
+        (unsupported as unknown as { supportsTier: (tier: string) => boolean }).supportsTier = (tier) => tier !== 'cloud';
+        const { client, provider } = harness([], { maxRetries: 1, escalateTo: 'cloud', withCache: false, provider: unsupported });
+        await assert.rejects(client.askLlm('x', { schema: VerdictSchema, schemaName: 'V' }), LlmOutputInvalidError);
+        assert.deepEqual(provider.calls.map((call) => call.tier), ['llm']);
+
+        const stillUngrounded = harness(
+            [
+                { name: 'local', tier: 'llm', when: /.*/, respond: { isValid: true, flaggedViolations: ['PHANTOM_RULE'] } },
+                { name: 'cloud', tier: 'cloud', when: /.*/, respond: { isValid: true, flaggedViolations: ['ANOTHER_PHANTOM'] } }
+            ],
+            { maxRetries: 1, escalateTo: 'cloud', withCache: false }
+        );
+        const reported = await stillUngrounded.client.askLlm('x', {
+            schema: VerdictSchema,
+            schemaName: 'V',
+            grounding: { checks: [{ name: 'rules', run: (data: z.infer<typeof VerdictSchema>) => data.flaggedViolations.map((rule, index) => ({ check: 'rules', path: `flaggedViolations.${index}`, message: `${rule} is not in the corpus`, term: rule })) }], onFailure: 'report' }
+        });
+        assert.equal(reported.grounding?.grounded, false);
+        assert.deepEqual(reported.escalated, { from: 'llm', to: 'cloud', reason: 'ungrounded' });
+        assert.deepEqual(reported.data.flaggedViolations, ['ANOTHER_PHANTOM'], 'the last (cloud) answer is what a human reviews');
+        assert.equal(reported.grounding?.rejectedAttempts, 1);
+    });
+
     it('routes to the requested tier and asks for schema-constrained decoding when enabled', async () => {
         const provider = new ScriptedLlmProvider([{ name: 'slm', tier: 'slm', when: /.*/, respond: { isValid: true, flaggedViolations: [] } }]);
         const client = new CognitiveClient({
             agentId: 'a',
             provider,
-            costs: new CostLedger({ guard: 0, slm: 0, llm: 0 }),
+            costs: new CostLedger({ guard: 0, slm: 0, llm: 0, vision: 0, cloud: 3 }),
             logger: silentLogger,
             structuredOutput: 'json_schema'
         });

@@ -1,6 +1,6 @@
 # Request for Proposal (RFP) Response Matrix
 
-**Product:** RedBank Agentive-Architecture-Framework (version 2.2.0)
+**Product:** RedBank Agentive-Architecture-Framework (version 2.3.0)
 **Target market:** Tier-1 financial institutions, central banks, government entities.
 
 ---
@@ -18,7 +18,7 @@ where the risk demands it.
 
 ## Core differentiators (RFP matrix)
 
-| Enterprise requirement | Generic SaaS AI | RedBank Agentive Framework | Status (2.2.0) |
+| Enterprise requirement | Generic SaaS AI | RedBank Agentive Framework | Status (2.3.0) |
 | :-- | :-- | :-- | :-- |
 | **Data residency (CBUAE)** | Data processed in US/EU regions. | **Sovereign by construction.** The only inference adapter speaks to an OpenAI-compatible endpoint (vLLM) on a private address; models run on GPU nodes in an air-gapped subnet inside the client's VPC. No SaaS model adapter exists. | Adapter implemented; infrastructure provisioning is the deployment project's scope. |
 | **Data privacy (Zero Trust)** | Contractual promises that prompts are not used for training. | **Enforced in code.** `@redbank/security-lib` masks card numbers (checksum-validated), IBANs, Emirates IDs and e-mail addresses before any prompt is built and before any log line is written; tests prove that fixture PII never reaches a model. | Implemented and tested. |

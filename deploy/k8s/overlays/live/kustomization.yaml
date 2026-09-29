@@ -1,10 +1,34 @@
 # Live mode: real inference endpoint, real integrations, secrets from the
-# External Secrets Operator (replace secrets.yaml with an ExternalSecret).
+# External Secrets Operator (the template Secrets of the base are removed and
+# replaced by the ExternalSecrets in external-secrets.yaml).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base
+  - external-secrets.yaml
 patches:
+  # The base ships template Secrets so the mock overlay is self-contained; live never uses them.
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: redbank-secrets
+        namespace: gateway
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: redbank-secrets
+        namespace: orchestration
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: redbank-secrets
+        namespace: agents
   - target: { kind: ConfigMap, name: redbank-config }
     patch: |-
       - op: replace
@@ -14,11 +38,43 @@ patches:
         path: /data/VLLM_BASE_URL
         value: http://vllm.inference.svc.cluster.local:8000/v1
       - op: add
+        path: /data/INFERENCE_ENGINE
+        value: vllm
+      - op: add
         path: /data/VLLM_MODEL_EMBEDDING
         value: BAAI/bge-m3
       - op: add
+        path: /data/VLLM_EMBEDDING_DIMENSIONS
+        value: "1024"
+      - op: add
         path: /data/KAFKA_REST_URL
         value: http://kafka-rest.data.svc.cluster.local:8082
+      - op: add
+        path: /data/GATEWAY_RATE_LIMIT_PER_MINUTE
+        value: "120"
+      - op: add
+        path: /data/GATEWAY_TRUST_PROXY
+        value: "true"
+      - op: add
+        path: /data/HITL_HUMAN_REQUIRED_FROM
+        value: HIGH
+      - op: add
+        path: /data/GIT_PROVIDER
+        value: github
+      - op: add
+        path: /data/GIT_API_URL
+        value: https://ghe.redbank.local/api/v3
+      - op: add
+        path: /data/GIT_REPOSITORY
+        value: redbank/platform-services
+      - op: add
+        path: /data/GIT_BASE_BRANCH
+        value: main
+      # Cloud escalation (ADR 0013) stays off unless the CAB switches it on: CLOUD_LLM_ALLOWED=true plus
+      # CLOUD_LLM_BASE_URL/CLOUD_LLM_MODEL here and CLOUD_LLM_API_KEY in Secrets Manager.
+      - op: add
+        path: /data/CLOUD_LLM_ALLOWED
+        value: "false"
   - target: { kind: Deployment, name: agent-gateway }
     patch: |-
       - op: replace

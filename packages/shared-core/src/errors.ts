@@ -14,7 +14,8 @@ export type ErrorCode =
     | 'SIGNATURE_INVALID'
     | 'WORKFLOW_INVALID_STATE'
     | 'WORKFLOW_INPUT_INVALID'
-    | 'WORKFLOW_NOT_FOUND';
+    | 'WORKFLOW_NOT_FOUND'
+    | 'ACTIVITY_FAILED';
 
 export class RedBankError extends Error {
     readonly code: ErrorCode;
@@ -49,6 +50,8 @@ export class LlmTransportError extends RedBankError {
 export interface OutputIssue {
     path: string;
     message: string;
+    /** True when a grounding check (not the parser or the schema) raised it. */
+    grounding?: boolean;
 }
 
 /**
@@ -122,4 +125,23 @@ export class WorkflowNotFoundError extends RedBankError {
 export function errorMessage(error: unknown): string {
     if (error instanceof Error) return error.message;
     return typeof error === 'string' ? error : JSON.stringify(error);
+}
+
+/**
+ * An activity could not be executed. `retryable` tells the workflow runtime whether
+ * running the (idempotent) activity again can help: a worker that answered 5xx, a
+ * timeout or a dropped connection can; an input the worker rejected as invalid (422)
+ * or an activity it does not serve (404) cannot.
+ */
+export class ActivityExecutionError extends RedBankError {
+    readonly activity: string;
+    readonly retryable: boolean;
+    readonly status?: number;
+
+    constructor(activity: string, message: string, options: { retryable?: boolean; status?: number; cause?: unknown } = {}) {
+        super('ACTIVITY_FAILED', message, options.cause);
+        this.activity = activity;
+        this.retryable = options.retryable ?? true;
+        this.status = options.status;
+    }
 }

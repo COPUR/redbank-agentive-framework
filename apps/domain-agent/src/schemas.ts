@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DataClassificationSchema, DomainIdSchema, RiskLevelSchema } from '@redbank/shared-core';
+import { BoundaryAnalysisSchema, DataClassificationSchema, DomainIdSchema, RiskLevelSchema } from '@redbank/shared-core';
 
 /**
  * Contracts of the domain developer agent.
@@ -129,7 +129,9 @@ export const ServiceBlueprintSchema = z.object({
     regulations: z.array(z.string()),
     /** SHA-256 over the design: the same blueprint always generates the same scaffold. */
     fingerprint: z.string(),
-    designedAt: z.string()
+    designedAt: z.string(),
+    /** Context map the design was framed with (analysis skill); documented in the scaffold. */
+    analysis: BoundaryAnalysisSchema.optional()
 });
 export type ServiceBlueprint = z.infer<typeof ServiceBlueprintSchema>;
 

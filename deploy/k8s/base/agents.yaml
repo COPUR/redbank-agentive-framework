@@ -28,13 +28,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: agent1-ingestion
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent1-ingestion:2.2.0
+          image: registry.redbank.local/redbank-agentive/agent1-ingestion:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -42,8 +43,9 @@ spec:
           env:
             - { name: AGENT_MODE, value: serve }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -91,13 +93,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: agent2-topographer
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent2-topographer:2.2.0
+          image: registry.redbank.local/redbank-agentive/agent2-topographer:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -105,8 +108,9 @@ spec:
           env:
             - { name: AGENT_MODE, value: serve }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -154,13 +158,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: agent3-scoper
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent3-scoper:2.2.0
+          image: registry.redbank.local/redbank-agentive/agent3-scoper:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -171,8 +176,9 @@ spec:
             - { name: KUBERNETES_API_URL, value: https://kubernetes.default.svc }
             - { name: KUBERNETES_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -220,13 +226,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: agent4-governor
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent4-governor:2.2.0
+          image: registry.redbank.local/redbank-agentive/agent4-governor:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -234,8 +241,9 @@ spec:
           env:
             - { name: AGENT_MODE, value: serve }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -283,13 +291,14 @@ spec:
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
+      terminationGracePeriodSeconds: 60
       serviceAccountName: agent5-dora
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: app
-          image: registry.redbank.local/redbank-agentive/agent5-dora:2.2.0
+          image: registry.redbank.local/redbank-agentive/agent5-dora:2.3.0
           ports: [{ name: http, containerPort: 8081 }]
           envFrom:
             - configMapRef: { name: redbank-config }
@@ -297,8 +306,9 @@ spec:
           env:
             - { name: AGENT_MODE, value: serve }
           resources:
-            requests: { cpu: 100m, memory: 192Mi }
-            limits: { cpu: "1", memory: 768Mi }
+            # Memory is incompressible: requests = limits (no eviction surprises); CPU is compressible and may burst.
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
