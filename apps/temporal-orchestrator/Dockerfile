@@ -14,11 +14,12 @@ WORKDIR /repo
 COPY package.json package-lock.json* tsconfig.base.json tsconfig.json ./
 COPY packages ./packages
 COPY apps ./apps
+COPY tools ./tools
 # Install workspace dependencies (npm ci needs the lockfile; fall back for fresh clones).
 RUN if [ -f package-lock.json ]; then npm ci --ignore-scripts; else npm install --ignore-scripts; fi
 RUN npx tsc -b \
- && find packages apps -path '*/dist/*' -name '*.test.js*' -delete \
- && find packages apps -path '*/dist/*' -name '*.test.d.ts*' -delete \
+ && find packages apps tools -path '*/dist/*' -name '*.test.js*' -delete \
+ && find packages apps tools -path '*/dist/*' -name '*.test.d.ts*' -delete \
  && npm prune --omit=dev
 
 # -------------------------------------------------------------- runtime stage

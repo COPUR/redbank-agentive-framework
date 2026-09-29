@@ -23,8 +23,12 @@ import { SignatureInvalidError } from '@redbank/shared-core';
  */
 export type DpopAlgorithm = 'ES256' | 'ES384' | 'RS256' | 'PS256' | 'EdDSA';
 
-/** Public JSON Web Key (RFC 7517) as carried in the DPoP header. Structurally compatible with node's `JsonWebKey`. */
+/**
+ * Public JSON Web Key (RFC 7517) as carried in the DPoP header. Structurally compatible with node's `JsonWebKey`,
+ * whose index signature (RFC 7517 allows additional members) is mirrored here so the key can be imported as-is.
+ */
 export interface Jwk {
+    [member: string]: unknown;
     kty?: string;
     crv?: string;
     x?: string;
